@@ -1,0 +1,28 @@
+{
+  "n_gravity_stations": 25,
+  "n_magnetic_stations": 49,
+  "gravity_qc_log": [
+    "[GRAVITY QC] T-1 (Day 1): Proven digit transposition 1587->1578 on G2,G3 (frac spread 0.005 mGal); +6.000 mGal",
+    "[GRAVITY QC] T-24 (Day 2): Proven single-digit typo ([1584, 1584, 1586] -> 1584, frac spread 0.0084 mGal); -0.6667 mGal"
+  ],
+  "magnetic_qc_log": [
+    "[MAG QC] ST-1 (Day 1): Outlier reading removed ([44287.51, 44288.7, 44255.83] -> mean 44288.10)",
+    "[MAG QC] ST-10 (Day 1): Outlier reading removed ([44268.32, 44323.8, 44323.47] -> mean 44323.64)",
+    "[MAG QC] ST-12 (Day 1): UTM typo (535466,9410644) -> KML (535470,9410876) [err=232m]",
+    "[MAG QC] ST-19 (Day 2): UTM typo (535149,9441168) -> KML (535137,9411675) [err=29493m]",
+    "[MAG QC] Pure per-day diurnal reduction + unified IGRF (44213.0 nT) applied (ST-27/ST-18 cross-day pair at 119 m agrees within -6.2 nT). High-gradient local spikes flagged (NOT altered): ['ST-13', 'ST-32', 'ST-40']",
+    "[MAG QC] ST-43..ST-49 (7 northern stations): fixed Excel diurnal formula bug referencing Day-1 base rows."
+  ],
+  "gravity_cba_raw_range_mGal": [
+    31.395516319275252,
+    43.917308846760385
+  ],
+  "gravity_cba_qc_range_mGal": [
+    35.01440957467154,
+    43.917308846760385
+  ],
+  "magnetic_tmi_qc_range_nT": [
+    26.703333333331102,
+    291.7300000000032
+  ]
+}

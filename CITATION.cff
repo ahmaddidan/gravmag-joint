@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use this software in your research, please cite it using the metadata below."
+title: "gravmag-joint: Self-Adaptive Preconditioned ADAM Optimization for 2D Cross-Gradient Joint Inversion of Gravity and Magnetic Data"
+version: 3.0.0
+date-released: 2026-12-30
+license: MIT
+repository-code: "https://github.com/ahmaddidan/Joint-Inversion-Magnetic-and-Gravity"
+authors:
+  - family-names: Putra
+    given-names: Ahmad Didane Setyawan
+    affiliation: "Department of Geophysical Engineering, Institut Teknologi Sumatera (ITERA), Lampung, Indonesia"
+  - family-names: Kurniawan
+    given-names: Fahmi Abdullah
+    affiliation: "Department of Geophysical Engineering, Institut Teknologi Sumatera (ITERA), Lampung, Indonesia"
+  - family-names: Junian
+    given-names: Wahyu Eko
+    affiliation: "Department of Geophysical Engineering, Institut Teknologi Sumatera (ITERA), Lampung, Indonesia"
+keywords:
+  - potential field joint inversion
+  - cross-gradient constraint
+  - preconditioned ADAM
+  - self-adaptive regularization
+  - Morozov discrepancy principle
+  - geothermal exploration
+  - Umbul Niti South Lampung

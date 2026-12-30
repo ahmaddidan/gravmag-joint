@@ -1,86 +1,106 @@
-# 2D Cross-Gradient Joint Inversion of Gravity and Magnetic Data via Focusing Depth-Weighted AdamW
+# `gravmag-joint`: Self-Adaptive Preconditioned ADAM for 2D Cross-Gradient Gravity–Magnetic Joint Inversion (`SA-AdaP-CG`)
 
-Repositori pengembangan Tugas Akhir Teknik Geofisika (target publikasi minimal **Sinta 3 / Sinta 2**): inversi gabungan 2D data gayaberat ($\Delta g$, mGal) dan anomali medan magnet total ($\Delta T$, nT) dengan kendala struktural *cross-gradient* (Gallardo & Meju, 2003, 2004) menggunakan optimasi **Focusing Depth-Weighted AdamW** (*model-space preconditioned* dengan *decoupled weight decay*, Loshchilov & Hutter, 2019).
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Code Style: Ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://docs.astral.sh/ruff/)
+[![Open In Colab — Setup & Tests](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ahmaddidan/Joint-Inversion-Magnetic-and-Gravity/blob/main/notebooks/00_setup_and_physics_tests.ipynb)
 
-## Fitur Utama (Tahap Sintetis — Selesai & Terverifikasi)
+A reproducible, test-verified scientific Python package implementing **SA-AdaP-CG** (*Self-Adaptive Curvature-Preconditioned ADAM with Discrepancy-Guarded Homotopy Cross-Gradient Continuation*) for 2D joint inversion of gravity and total magnetic intensity (TMI) anomalies, developed for subsurface structural characterization of the **Umbul Niti Geothermal Area, South Lampung, Indonesia**.
 
-- **Forward Modeling 2D Eksak & Terverifikasi Relasi Poisson** (`src/forward.py`):
-  - Gravitasi prisma persegi panjang analitik (Blakely, 1995) & poligon Talwani et al. (1959) — selisih maksimum `4.19e-11 mGal`.
-  - Magnetik TMI 2D dalam **satuan SI eksak** ($B_0 / (2\pi)$, memperbaiki galat $4\pi$ CGS-vs-SI dan komponen $\cos(\alpha_{\text{profile}} - D_0)$ pada $M_x$) — galat relatif terhadap relasi Poisson `< 6.5e-10` untuk berbagai inklinasi & azimut lintasan (termasuk lintang rendah Lampung Selatan $I_0 = -29^\circ, D_0 = +0.5^\circ, \text{Az} = 45^\circ$).
-  - Mendukung koordinat stasiun lapangan tak seragam (`x_obs`, `z_obs`), *lateral padding cells*, serta magnetisasi remanen opsional.
-- **Model Sintetis Progresif 1–3 Blok** (`src/synthetic_models.py`):
-  - `model1_single`: 1 prisma horizontal ($+\Delta\rho, +\Delta\chi$).
-  - `model2_two_prisms`: 2 blok (prisma horizontal + dyke miring, rasio $\Delta\chi/\Delta\rho$ berbeda).
-  - `model3_three_mixed`: 3 blok komposit panas bumi (korelasi positif, korelasi negatif/zona alterasi, dan **anti-korelasi**/demagnetisasi di atas suhu Curie).
-  - `model4_partial`: 3 blok *partial decoupling* (uji ketahanan terhadap *false structural leakage*).
-- **Suite Optimizer Pembanding** (`src/optimizers.py`):
-  1. `Single AdamW (Focusing)` — inversi terpisah tanpa kopling.
-  2. `Joint GN-FISTA (L2)` — baseline deterministik Gauss-Newton + FISTA (upgrade dari notebook awal).
-  3. `Joint Grad-ADAM` — ablasi ekstensi langsung *gradient-preconditioned* ADAM (Junian, 2026).
-  4. `Joint Seq-AdamW` — skema sekuensial bergantian (*alternating block-coordinate*).
-  5. `Joint AdamW (Proposed)` — inversi simultan **Focusing Depth-Weighted Model-Space AdamW** + penentuan $\lambda$ otomatis via **SVD prinsip diskrepansi Morozov** + *quadratic continuation* bobot *cross-gradient* + stabilisasi anti-*checkerboard* ringan di ruang terbobot $(u, v)$.
-- **Notebook Google Colab *Self-Contained***: [`notebooks/Joint_Inversion_GravMag_ADAM_Synthetic.ipynb`](notebooks/Joint_Inversion_GravMag_ADAM_Synthetic.ipynb).
+All code, unit tests, synthetic benchmarks, and Umbul Niti field experiments run **directly from this GitHub repository without requiring Google Drive mounting**.
 
-## Struktur Repositori
+---
+
+## Key Scientific & Algorithmic Features
+
+1. **Exact 2D / 2.5D Potential-Field Forward Modeling (`gravmag_joint.forward`)**
+   - Exact closed-form 2D Talwani/Blakely rectangular prism gravity kernel (`mGal`) and 2.5D finite-strike kernel ($\pm Y$).
+   - Exact 2D & 2.5D total magnetic intensity (TMI, `nT`) kernels supporting arbitrary geomagnetic inclination/declination (e.g., Umbul Niti IGRF-13: $I = -27.42^\circ$, $D = 0.584^\circ$, $B_0 = 44{,}213\text{ nT}$) and arbitrary profile azimuth — including exact out-of-plane strike magnetization $M_y$ and $T_{yy}$ for 2.5D strike-error auditing.
+2. **Self-Adaptive Framework (`SA-AdaP-CG`, Zero Manual Hyperparameter Tuning)**
+   - **Stage 1 — Adaptive Sensitivity Depth Weighting**: Noise-normalized column sensitivity weighting (Li & Oldenburg, 2000) with continuous depth monotonicity diagnostics (`flat_layer_fraction == 0.0`).
+   - **Stage 2 — Decoupled Morozov / Noiseless L-Curve Calibration**: Warm-started spectral log-bisection solving $\chi^2_g(\lambda_g) \approx 1.0$ and $\chi^2_m(\lambda_m) \approx 1.0$ independently, plus discrete Hansen (1992) L-curve fallback for 0% noiseless resolution tests, and automatic contrast-scaled cross-gradient stabilizers $(\varepsilon_g, \varepsilon_m)$.
+   - **Stage 3 — Discrepancy-Guarded Homotopy Continuation (DGHC)**: Automatically ramps and bisects the cross-gradient coupling weight $\lambda_{\mathrm{CG}}$ from the uncoupled Morozov solution up to the maximum structurally coherent coupling satisfying $\max(\chi^2_g, \chi^2_m) \le \chi^2_{\mathrm{tol}}$ (default $1.10$).
+   - **Stage 4 — Curvature-Preconditioned ADAM (`AdaP-ADAM`)**: Uses the exact $O(M)$ cross-gradient-inclusive Gauss–Newton diagonal preconditioner $D = \operatorname{diag}(H_{\mathrm{data}} + \lambda R + \lambda_{\mathrm{CG}} J_{\mathrm{CG}}^\top J_{\mathrm{CG}})^{-1/2}$ to equalize modality scale ($\Delta\rho \leftrightarrow \Delta\chi$), depth decay, and cross-gradient stiffness across four orders of magnitude of regularization.
+3. **Zero-Sync Kronecker-Factored PyTorch GPU/CPU Backend (`solvers_torch.py`)**
+   - Replaces sparse COO launches with exact dense 1D Kronecker-factored stencils on `(B, nz, nx)` tensors — matching CPU `float64` to `< 1e-9` while eliminating per-iteration CPU–GPU synchronization stalls.
+   - Native batched solver (`solve_adap_adam_batched_torch`) executes $B$ simultaneous inversions (multi-$\lambda_{\mathrm{CG}}$ sweeps or multi-start ensembles) in a single batched GEMM loop on NVIDIA T4 / CUDA GPUs.
+4. **Fair Multi-Algorithm Benchmarking & Independent Field Validation**
+   - Benchmarks **Uncoupled (Morozov)**, **1-LR Standard ADAM** (direct Junian 2026 physical-space extension), **Dual-LR Tuned ADAM**, **Proposed `AdaP-ADAM` (CPU & GPU T4)**, **Jacobi L-BFGS-B**, and **GN-FISTA** (supervisor reference formulation) on identical objectives and box bounds.
+   - Includes exact 2D FFT Blakely (1995) RTP & 3D ASA processing (`processing/rtp.py`), convex-hull masked profile extraction with real topography and distance-weighted $\sigma_i$ (`processing/field.py`), and an independent 2.5D Q1 FEM non-linear Gauss–Newton ERT solver (`validation/ert_25d.py`) for shallow structural validation.
+
+---
+
+## Repository Structure
 
 ```text
-.
-├── src/
-│   ├── forward.py          # Kernel 2D gravitasi (prisma & Talwani) & magnetik SI
-│   ├── synthetic_models.py # Model sintetis progresif 1, 2, 3 blok & leakage test
-│   ├── operators.py        # Depth weighting, operator FD 2D, cross-gradient analitik
-│   ├── optimizers.py       # Morozov SVD, AdamW, Grad-ADAM, Seq-AdamW, GN-FISTA
-│   ├── metrics.py          # RMS, nRMS, Pearson r, RMSE model, IoU, ||t||_2, align
-│   └── plotting.py         # Visualisasi siap publikasi
-├── experiments/
-│   ├── run_synthetic_benchmark.py  # Menjalankan seluruh benchmark + noise sweep
-│   └── build_colab_notebook.py     # Membangun notebook Colab self-contained
-├── tests/
-│   └── test_physics_and_gradients.py  # Uji Talwani, Poisson SI, & gradien FD
-├── notebooks/
-│   └── Joint_Inversion_GravMag_ADAM_Synthetic.ipynb
-├── outputs/
-│   ├── figures/
-│   ├── summary_metrics.csv
-│   └── noise_sensitivity.csv
-└── requirements.txt
+Joint-Inversion-Magnetic-and-Gravity/
+├── pyproject.toml                         # PEP 621 installable package metadata (gravmag-joint v3.0.0)
+├── CITATION.cff                           # Machine-readable academic citation metadata
+├── LICENSE                                # MIT License
+├── requirements.txt                       # Core + optional runtime dependencies
+├── .github/workflows/ci.yml               # Automated pytest + ruff CI pipeline
+├── src/gravmag_joint/                     # Installable scientific Python library
+│   ├── constants.py                       # Physical constants & Umbul Niti IGRF-13 parameters
+│   ├── mesh.py                            # Uniform & geometrically padded 2D subsurface meshes
+│   ├── forward/                           # Exact 2D/2.5D gravity & TMI kernels (with M_y)
+│   ├── regularization/                    # Depth weights, sparse operators, cross-gradient GN diag, Morozov & DGHC
+│   ├── inversion/                         # Objective, CPU solvers, zero-sync PyTorch GPU solvers, SA-AdaP-CG
+│   ├── processing/                        # 2D FFT RTP/ASA & convex-hull topographic profile extraction
+│   ├── validation/                        # Independent 2.5D FEM non-linear Gauss-Newton ERT solver
+│   ├── benchmarks/                        # Synthetic Models 0-4 & quantitative metrics (SSIM, Silhouette, Ghost Leakage)
+│   └── plotting/                          # Publication-grade 300 DPI geophysical figure generators
+├── data/umbul_niti/                       # Committed QC'd Umbul Niti CSVs + forensic QC audit JSON
+├── experiments/                           # Reproducible CLI experiment runners (01-04)
+├── notebooks/                             # Clean GitHub-first Colab / Jupyter notebooks (ZERO Drive mount!)
+└── tests/                                 # Comprehensive physics, math, parity, and adaptive unit test suite
 ```
 
-## Cara Menjalankan
+---
 
+## Quickstart
+
+### Local Installation
 ```bash
-pip install -r requirements.txt
-
-# 1. Verifikasi fisika & turunan analitik
-python3 tests/test_physics_and_gradients.py
-
-# 2. Jalankan seluruh benchmark sintetis (5 skenario x 5 solver + uji noise)
-python3 experiments/run_synthetic_benchmark.py
-
-# 3. Regenerasi notebook Google Colab (jika mengubah src/)
-python3 experiments/build_colab_notebook.py
+git clone https://github.com/ahmaddidan/Joint-Inversion-Magnetic-and-Gravity.git
+cd Joint-Inversion-Magnetic-and-Gravity
+pip install -e ".[all]"
+pytest -v
 ```
 
-## Ringkasan Hasil Benchmark (Noise Gaussian 5%, `beta_g = 1.1`, `beta_m = 1.4`)
+### Run Reproducible Experiments (CLI)
+```bash
+# 1. Synthetic Benchmark Suite (Models 0-4, Morozov noise sweep + 0% L-curve, regime sweep, 2.5D strike)
+python experiments/run_02_synthetic_suite.py --device auto --out-dir outputs
 
-| Skenario | Inklinasi / Azimut | Metode | nRMS (g / m) | Pearson $r_\rho / r_\chi$ | IoU ($\rho / \chi$) | $\|\mathbf{t}\|_2$ | Waktu (s) |
-| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: |
-| M1 (1 blok) | $+90^\circ / 0^\circ$ | Single AdamW | 1.05 / 1.17 | 0.681 / 0.639 | 0.44 / 0.42 | 0.365 | 0.89 |
-| M1 (1 blok) | $+90^\circ / 0^\circ$ | Joint GN-FISTA (L2) | 1.01 / 1.00 | 0.601 / 0.571 | 0.23 / 0.22 | 0.006 | 15.60 |
-| M1 (1 blok) | $+90^\circ / 0^\circ$ | **Joint AdamW (Proposed)** | **1.06 / 1.22** | **0.682 / 0.681** | **0.45 / 0.45** | **0.004** | **1.47** |
-| M2 (2 blok) | $+90^\circ / 0^\circ$ | Single AdamW | 1.02 / 1.18 | 0.726 / 0.734 | 0.45 / 0.51 | 0.231 | 0.91 |
-| M2 (2 blok) | $+90^\circ / 0^\circ$ | Joint GN-FISTA (L2) | 1.00 / 0.99 | 0.558 / 0.563 | 0.24 / 0.22 | 0.004 | 15.66 |
-| M2 (2 blok) | $+90^\circ / 0^\circ$ | **Joint AdamW (Proposed)** | **1.02 / 1.20** | **0.726 / 0.744** | **0.45 / 0.55** | **0.006** | **1.50** |
-| M3 (3 blok, +/−/anti) | $-29^\circ / 45^\circ$ | Single AdamW | 1.01 / 1.00 | 0.714 / 0.578 | 0.45 / 0.36 | 0.614 | 0.89 |
-| M3 (3 blok, +/−/anti) | $-29^\circ / 45^\circ$ | Joint GN-FISTA (L2) | 1.01 / 1.00 | 0.503 / 0.461 | 0.16 / 0.17 | 0.010 | 15.77 |
-| M3 (3 blok, +/−/anti) | $-29^\circ / 45^\circ$ | Joint Grad-ADAM | 0.59 / 0.55 | 0.305 / 0.206 | 0.14 / 0.08 | 0.155 | 0.69 |
-| M3 (3 blok, +/−/anti) | $-29^\circ / 45^\circ$ | **Joint AdamW (Proposed)** | **1.03 / 1.04** | **0.674 / 0.659** | **0.41 / 0.44** | **0.012** | **1.48** |
-| M4 (3 blok, *leakage*) | $-29^\circ / 45^\circ$ | Single AdamW | 1.02 / 1.00 | 0.621 / 0.712 | 0.36 / 0.46 | 0.244 | 0.89 |
-| M4 (3 blok, *leakage*) | $-29^\circ / 45^\circ$ | **Joint AdamW (Proposed)** | **1.02 / 1.02** | **0.621 / 0.714** | **0.36 / 0.51** | **0.005** | **1.50** |
+# 2. Umbul Niti Real Field Joint Inversion (Profiles P1 & P2 directly from data/umbul_niti/)
+python experiments/run_03_field_umbul_niti.py --device auto --out-dir outputs
 
-## Roadmap Selanjutnya
+# 3. Computational Scaling Benchmark (Batched B=1..64 & Mesh M=1,200..10,800)
+python experiments/run_04_gpu_scaling.py --device auto --out-dir outputs
+```
 
-- [x] **Tahap 1**: Forward modeling 2D terverifikasi & benchmark sintetis (1, 2, 3 blok + uji lintang rendah Lampung Selatan & *leakage*).
-- [ ] **Tahap 2**: Dukungan topografi elevasi stasiun (`z_obs(x)`), *lateral padding*, dan modul praproses data lapangan (pemisahan regional–residual, estimasi $\sigma_g, \sigma_m$).
-- [ ] **Tahap 3**: Aplikasi pada data lapangan panas bumi Lampung Selatan + integrasi/validasi model resistivitas geolistrik (VES/ERT).
-- [ ] **Tahap 4**: Penulisan manuskrip publikasi (target **Sinta 3 / Sinta 2**).
+### Run Directly on Google Colab (GPU T4 Ready — No Drive Mount Needed)
+| Notebook | Description | Launch |
+| :--- | :--- | :--- |
+| `00_setup_and_physics_tests.ipynb` | Clone repo, install `gravmag-joint`, verify all 17 physics/math/GPU-parity tests | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ahmaddidan/Joint-Inversion-Magnetic-and-Gravity/blob/main/notebooks/00_setup_and_physics_tests.ipynb) |
+| `01_synthetic_self_adaptive_benchmark.ipynb` | Models 0–4, `SA-AdaP-CG` auto-selection, 4-way optimizer benchmark, regime & noise sweeps | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ahmaddidan/Joint-Inversion-Magnetic-and-Gravity/blob/main/notebooks/01_synthetic_self_adaptive_benchmark.ipynb) |
+| `02_umbul_niti_field_case_study.ipynb` | Umbul Niti P1 & P2 real field maps, convex-hull profiles, DGHC trade-off & joint sections | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ahmaddidan/Joint-Inversion-Magnetic-and-Gravity/blob/main/notebooks/02_umbul_niti_field_case_study.ipynb) |
+| `03_gpu_t4_batched_scaling_benchmark.ipynb` | NVIDIA T4 vs CPU batched (`B=1..64`) and mesh-resolution (`M=1.2k..10.8k`) scaling | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ahmaddidan/Joint-Inversion-Magnetic-and-Gravity/blob/main/notebooks/03_gpu_t4_batched_scaling_benchmark.ipynb) |
+
+---
+
+## Scientific Scope & Field Interpretation Notes
+
+- Gravity and magnetic potential fields are inherently non-unique and insensitive to direct temperature or fluid chemistry; therefore, the Umbul Niti field sections characterize **structural density–susceptibility boundaries and hydrothermal alteration/demagnetization zones**, corroborated independently at shallow depth ($\le 45\text{ m}$) by 2.5D ERT resistivity sections rather than claiming direct detection of a productive deep geothermal reservoir.
+- Profiles `P1` and `P2` are strictly clipped to the intersection of the gravity ($N=25$) and magnetic ($N=49$) convex hulls, with the outer $10\%$ lateral margins shaded to denote reduced potential-field boundary coverage.
+
+---
+
+## Authors & Citation
+
+Developed at **Program Studi Teknik Geofisika, Institut Teknologi Sumatera (ITERA)**:
+- **Ahmad Didane Setyawan Putra** (Lead Developer & First Author)
+- **Fahmi Abdullah Kurniawan** (Co-Researcher, Umbul Niti Field Validation)
+- **Wahyu Eko Junian** (Thesis Supervisor & Corresponding Author)
+
+If you use this codebase, please cite via [`CITATION.cff`](CITATION.cff) and acknowledge the foundational literature: Gallardo & Meju (2003, 2004), Li & Oldenburg (1996, 1998, 2000), Blakely (1995), Kingma & Ba (2015), and Junian et al. (2026).

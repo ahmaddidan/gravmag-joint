@@ -1,0 +1,63 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gravmag-joint"
+version = "3.0.0"
+description = "Self-Adaptive Preconditioned ADAM Optimization for 2D Locally Normalized Cross-Gradient Joint Inversion of Gravity and Magnetic Data"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [
+    { name = "Ahmad Didane Setyawan Putra", email = "ahmad.123120094@student.itera.ac.id" },
+    { name = "Fahmi Abdullah Kurniawan" },
+    { name = "Wahyu Eko Junian" },
+]
+keywords = [
+    "geophysics",
+    "joint inversion",
+    "gravity",
+    "magnetics",
+    "cross-gradient",
+    "ADAM optimization",
+    "Morozov discrepancy principle",
+    "geothermal exploration",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.11",
+    "matplotlib>=3.6",
+    "pandas>=2.0",
+]
+
+[project.optional-dependencies]
+torch = ["torch>=2.1"]
+field = ["openpyxl>=3.1"]
+dev = ["pytest>=7.4", "ruff>=0.4"]
+all = ["torch>=2.1", "openpyxl>=3.1", "pytest>=7.4", "ruff>=0.4"]
+
+[project.urls]
+Homepage = "https://github.com/ahmaddidan/Joint-Inversion-Magnetic-and-Gravity"
+Repository = "https://github.com/ahmaddidan/Joint-Inversion-Magnetic-and-Gravity"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"

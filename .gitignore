@@ -1,8 +1,30 @@
+# Python build & caches
 __pycache__/
 *.py[cod]
-.ipynb_checkpoints/
-.pytest_cache/
-.DS_Store
+*$py.class
 *.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Virtual environments
 .venv/
 venv/
+env/
+
+# Experiment generated outputs (figures/CSVs stored separately on Drive/Zenodo)
+outputs/
+*.log
+
+# Raw field binary archives (keep repo lightweight; see data/README.md)
+data/raw/
+*.rar
+*.zip
+
+# Editor & OS files
+.DS_Store
+.ipynb_checkpoints/
+.vscode/
+.idea/
