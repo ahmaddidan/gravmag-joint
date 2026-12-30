@@ -188,7 +188,7 @@ def solve_adap_adam_torch(
     t_setup0 = time.perf_counter()
     with torch.no_grad():
         tdict = _prepare_structured_tensors(prob, dev, dtype)
-        if dev == "cuda":
+        if dev.startswith("cuda"):
             torch.cuda.synchronize()
         setup_sec = time.perf_counter() - t_setup0
 
@@ -268,7 +268,7 @@ def solve_adap_adam_torch(
 
             m_cur = torch.clamp((D * best_p)[0], tdict["lb"], tdict["ub"]).cpu().numpy().astype(np.float64)
 
-        if dev == "cuda":
+        if dev.startswith("cuda"):
             torch.cuda.synchronize()
         solve_sec = time.perf_counter() - t0
 
@@ -336,7 +336,7 @@ def solve_adap_adam_batched_torch(
         plateau_scale = torch.ones(B, dtype=dtype, device=dev)
         eps2 = float(eps_curv) ** 2
 
-        if dev == "cuda":
+        if dev.startswith("cuda"):
             torch.cuda.synchronize()
         setup_sec = time.perf_counter() - t_setup0
 
@@ -369,7 +369,7 @@ def solve_adap_adam_batched_torch(
         pgn_best = torch.linalg.norm(pg_best, dim=1) / np.sqrt(2.0 * prob.M)
         conv_flags = (pgn_best < float(pg_tol)).cpu().tolist()
 
-        if dev == "cuda":
+        if dev.startswith("cuda"):
             torch.cuda.synchronize()
         total_solve_sec = time.perf_counter() - t0
         m_all_np = torch.clamp(D * best_p, tdict["lb"].unsqueeze(0), tdict["ub"].unsqueeze(0)).cpu().numpy().astype(np.float64)

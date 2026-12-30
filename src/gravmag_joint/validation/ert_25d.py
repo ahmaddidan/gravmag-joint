@@ -58,7 +58,7 @@ class ERTInversionResult:
 def parse_res2dinv_dat(dat_path: str) -> ERTDataset:
     """Parse RES2DINV .dat file (Wenner Alpha type=1 or Wenner-Schlumberger type=7) with topography."""
     with open(dat_path, "r", errors="replace") as f:
-        lines = [l.strip() for l in f if l.strip()]
+        lines = [line.strip() for line in f if line.strip()]
 
     title = lines[0]
     spacing = float(lines[1])
