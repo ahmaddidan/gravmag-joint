@@ -1,19 +1,19 @@
 """
-Progressive Synthetic Benchmark Suite (Models 0 through 4), aligned with
-Bimbingan 1-3 progressive complexity standards and Scopus Q2 validation rigor:
+Progressive 2D Synthetic Benchmark Suite (Models 0 through 4):
 
-  - Model 0: Single Calibration Prism (verifies exact depth-weighting peak recovery,
-             pole I=-90 vs low-latitude Lampung I=-27.42, and L-curve convexity)
-  - Model 1: Dipping Normal Fault / Two-Block Offset (tests fault boundary sharpening)
-  - Model 2: Horst-Graben Geothermal Structural Analog (3 distinct units, positive Silhouette)
-  - Model 3: Flagship Hydrothermal Fault-Alteration System (QTl Umbul Niti analog:
-             dense magnetic basement + low-density demagnetized altered fault corridor
-             + hanging-wall unit; used for 3-way optimizer benchmark & 0-10% noise sweep)
-  - Model 4: Partially Non-Coincident Safeguard Model (proves cross-gradient does NOT
-             fabricate false anomalies where gravity and magnetic sources do not coincide!)
+  - Model 0: Single Calibration Prism (depth-weighting recovery and L-curve checks)
+  - Model 1: Dipping Normal Fault / Two-Block Offset (fault boundary sharpening)
+  - Model 2: Horst-Graben Structural Analog (three distinct units)
+  - Model 3: Hydrothermal Fault-Alteration System (Umbul Niti QTl analog: dense magnetic
+             basement, dipping low-density demagnetized fault corridor, and sign-reversed
+             hanging-wall unit)
+  - Model 4: Partially Non-Coincident Safeguard Model (one coincident body, one gravity-only
+             body, and one magnetic-only body to measure cross-talk leakage)
 """
 from dataclasses import dataclass
+
 import numpy as np
+
 from ..mesh import Mesh2D, make_uniform_mesh
 
 
@@ -52,7 +52,7 @@ def build_model_0_single_block() -> SyntheticCase:
 
     return SyntheticCase(
         name="Model_0_SingleBlock",
-        description="Single prism (+0.35 g/cm3, +0.025 SI) at z=125-300 m for depth-weighting & L-curve calibration.",
+        description="Single prism (+0.35 g/cm3, +0.025 SI) at z=125-300 m for calibration.",
         mesh=mesh,
         obs_x=obs_x,
         obs_z=obs_z,
@@ -63,16 +63,14 @@ def build_model_0_single_block() -> SyntheticCase:
 
 
 def build_model_1_normal_fault() -> SyntheticCase:
-    """Model 1: Two-block normal fault offset with opposing/contrasting petrophysical properties."""
+    """Model 1: Two-block normal fault offset with contrasting petrophysical properties."""
     mesh, obs_x, obs_z = _default_synthetic_grid()
     X, Z = mesh.cell_centers_grid()
     rho = np.zeros_like(X)
     chi = np.zeros_like(X)
     labels = np.zeros_like(X, dtype=int)
 
-    # Footwall block (left, shallower, dense & magnetic)
     m1 = (X >= 400.0) & (X <= 960.0) & (Z >= 100.0) & (Z <= 275.0)
-    # Hanging wall block (right, downthrown, denser basement or altered zone)
     m2 = (X >= 1040.0) & (X <= 1600.0) & (Z >= 200.0) & (Z <= 375.0)
 
     rho[m1], chi[m1], labels[m1] = +0.35, +0.025, 1
@@ -98,11 +96,8 @@ def build_model_2_horst_graben() -> SyntheticCase:
     chi = np.zeros_like(X)
     labels = np.zeros_like(X, dtype=int)
 
-    # Left horst (dense volcanic basement, high susceptibility)
     m1 = (X >= 280.0) & (X <= 720.0) & (Z >= 125.0) & (Z <= 325.0)
-    # Central fractured graben (low density, hydrothermally demagnetized)
     m2 = (X >= 840.0) & (X <= 1160.0) & (Z >= 100.0) & (Z <= 300.0)
-    # Right horst (dense basement, moderate-high susceptibility)
     m3 = (X >= 1280.0) & (X <= 1720.0) & (Z >= 150.0) & (Z <= 350.0)
 
     rho[m1], chi[m1], labels[m1] = +0.35, +0.030, 1
@@ -111,7 +106,7 @@ def build_model_2_horst_graben() -> SyntheticCase:
 
     return SyntheticCase(
         name="Model_2_HorstGraben",
-        description="Three-body Horst-Graben structural analog (2 dense/magnetic horsts flanking a demagnetized graben).",
+        description="Three-body Horst-Graben analog (two dense/magnetic horsts flanking a demagnetized graben).",
         mesh=mesh,
         obs_x=obs_x,
         obs_z=obs_z,
@@ -123,13 +118,13 @@ def build_model_2_horst_graben() -> SyntheticCase:
 
 def build_model_3_geothermal_qtl() -> SyntheticCase:
     """
-    Model 3 (FLAGSHIP): Umbul Niti Geothermal Fault-Alteration System Analog (QTl):
+    Model 3: Umbul Niti Geothermal Fault-Alteration System Analog (QTl):
       - Unit 1 (SW Intact Volcanic Basement): dense (+0.38 g/cm3), strongly magnetic (+0.032 SI)
       - Unit 2 (Central Dipping Hydrothermal Alteration / Upflow Fault Corridor):
-                fractured & argillic-altered -> low density (-0.32 g/cm3), demagnetized (-0.026 SI)
-      - Unit 3 (NE Hanging-Wall Tuffaceous/Andesitic Block): moderate positive density (+0.22 g/cm3),
-                weakly negative/altered susceptibility (-0.012 SI) — tests NON-LINEAR petrophysical
-                relationship where structural cross-gradient excels over linear petrophysical coupling!
+                fractured and altered -> low density (-0.32 g/cm3), demagnetized (-0.026 SI)
+      - Unit 3 (NE Hanging-Wall Block): moderate positive density (+0.22 g/cm3),
+                negative susceptibility contrast (-0.012 SI), testing non-linear
+                sign-reversed petrophysical relations.
     """
     mesh, obs_x, obs_z = _default_synthetic_grid()
     X, Z = mesh.cell_centers_grid()
@@ -137,12 +132,10 @@ def build_model_3_geothermal_qtl() -> SyntheticCase:
     chi = np.zeros_like(X)
     labels = np.zeros_like(X, dtype=int)
 
-    # Dipping fault corridor centered at x = 1000 + 0.35*(z - 200)
+    # Dipping fault corridor centered at x = 980 + 0.35*(z - 150)
     x_fault_center = 980.0 + 0.35 * (Z - 150.0)
     m_fault = (np.abs(X - x_fault_center) <= 140.0) & (Z >= 75.0) & (Z <= 350.0)
-    # SW intact magnetic basement
     m_sw = (X >= 280.0) & (X <= 760.0) & (Z >= 125.0) & (Z <= 350.0) & (~m_fault)
-    # NE hanging-wall block (opposite sign of rho vs chi!)
     m_ne = (X >= 1240.0) & (X <= 1720.0) & (Z >= 150.0) & (Z <= 350.0) & (~m_fault)
 
     rho[m_sw], chi[m_sw], labels[m_sw] = +0.38, +0.032, 1
@@ -151,7 +144,10 @@ def build_model_3_geothermal_qtl() -> SyntheticCase:
 
     return SyntheticCase(
         name="Model_3_Geothermal_QTl",
-        description="Flagship Umbul Niti hydrothermal fault-alteration analog with dipping upflow corridor & mixed petrophysical signs.",
+        description=(
+            "Umbul Niti hydrothermal fault-alteration analog with dipping corridor "
+            "and mixed petrophysical signs."
+        ),
         mesh=mesh,
         obs_x=obs_x,
         obs_z=obs_z,

@@ -1,14 +1,15 @@
 """Unit tests for standalone synthetic ASCII dataset generation and round-trip I/O."""
 from pathlib import Path
+
 import numpy as np
 
-from gravmag_joint.benchmarks.synthetic_models import build_model_3_geothermal_qtl
 from gravmag_joint.benchmarks.io import (
     generate_synthetic_observations,
-    save_synthetic_dataset_txt,
     load_synthetic_dataset_txt,
+    save_synthetic_dataset_txt,
     synthetic_dataset_filename,
 )
+from gravmag_joint.benchmarks.synthetic_models import build_model_3_geothermal_qtl
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -16,12 +17,14 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 def test_synthetic_txt_roundtrip_exact_precision(tmp_path):
     case = build_model_3_geothermal_qtl()
     obs = generate_synthetic_observations(case, noise_pct=2.0, seed=42)
-    fp = save_synthetic_dataset_txt(obs, tmp_path / synthetic_dataset_filename(case.name, 2.0), case.description)
+    out_path = tmp_path / synthetic_dataset_filename(case.name, 2.0)
+    fp = save_synthetic_dataset_txt(obs, out_path, case.description)
     loaded = load_synthetic_dataset_txt(fp)
 
     assert loaded.model_name == case.name
     assert loaded.noise_pct == 2.0
     assert loaded.seed == 42
+    assert loaded.B0_nT == loaded.b0_nT == 44213.0
     assert np.allclose(loaded.obs_x, obs.obs_x, rtol=1e-11, atol=1e-12)
     assert np.allclose(loaded.d_g_obs, obs.d_g_obs, rtol=1e-11, atol=1e-12)
     assert np.allclose(loaded.d_m_obs, obs.d_m_obs, rtol=1e-11, atol=1e-12)

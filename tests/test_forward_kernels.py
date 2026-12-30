@@ -1,8 +1,8 @@
 """Unit tests for exact 2D and 2.5D gravity and magnetic forward kernels."""
 import numpy as np
+import pytest
 
-from gravmag_joint.constants import G_SI, GRAV_2D_PREFACTOR_MGAL, GeomagneticField, UMBUL_NITI_IGRF
-from gravmag_joint.mesh import Mesh2D
+from gravmag_joint.constants import G_SI, GRAV_2D_PREFACTOR_MGAL, UMBUL_NITI_IGRF, GeomagneticField
 from gravmag_joint.forward.gravity import gravity_kernel_2d, gravity_kernel_25d
 from gravmag_joint.forward.magnetic import (
     magnetic_kernel_2d,
@@ -10,6 +10,7 @@ from gravmag_joint.forward.magnetic import (
     magnetic_tensor_25d,
     unit_vector_profile_frame,
 )
+from gravmag_joint.mesh import Mesh2D
 
 
 def _gauss_quad_2d_grav(x1, x2, z1, z2, obs_x, obs_z, nq=20):
@@ -21,7 +22,7 @@ def _gauss_quad_2d_grav(x1, x2, z1, z2, obs_x, obs_z, nq=20):
     XX, ZZ = np.meshgrid(xq, zq)
     WW = np.outer(wz, wx)
     out = np.zeros(len(obs_x))
-    for i, (xo, zo) in enumerate(zip(obs_x, obs_z)):
+    for i, (xo, zo) in enumerate(zip(obs_x, obs_z, strict=True)):
         dx = XX - xo
         dz = ZZ - zo
         out[i] = GRAV_2D_PREFACTOR_MGAL * np.sum(WW * dz / (dx**2 + dz**2))
@@ -41,7 +42,7 @@ def _gauss_quad_3d_grav_and_mag(x1, x2, Y, z1, z2, obs_x, obs_z, B0, f_vec, m_ve
 
     gz_out = np.zeros(len(obs_x))
     tm_out = np.zeros(len(obs_x))
-    for i, (xo, zo) in enumerate(zip(obs_x, obs_z)):
+    for i, (xo, zo) in enumerate(zip(obs_x, obs_z, strict=True)):
         rx, ry, rz = XX - xo, YY, ZZ - zo
         r2 = rx * rx + ry * ry + rz * rz
         r3, r5 = r2**1.5, r2**2.5
@@ -83,7 +84,9 @@ def test_gravity_25d_converges_to_2d_and_matches_3d_quadrature():
 
     A_25d = gravity_kernel_25d(mesh, obs_x, obs_z, half_strike_y=Y)[:, 0]
     f = unit_vector_profile_frame(-27.42, 0.584, 63.4)
-    gz_ref, _ = _gauss_quad_3d_grav_and_mag(200.0, 320.0, Y, 100.0, 220.0, obs_x, obs_z, 44213.0, f, f, nq=32)
+    gz_ref, _ = _gauss_quad_3d_grav_and_mag(
+        200.0, 320.0, Y, 100.0, 220.0, obs_x, obs_z, 44213.0, f, f, nq=32
+    )
     assert np.linalg.norm(A_25d - gz_ref) / np.linalg.norm(gz_ref) < 1e-10
 
     A_2d = gravity_kernel_2d(mesh, obs_x, obs_z)[:, 0]
@@ -100,7 +103,9 @@ def test_magnetic_2d_exact_poisson_and_pole_equator_limits():
 
     t_np = magnetic_kernel_2d(mesh, obs_x, obs_z, GeomagneticField(B0, +90.0, 0.0))[0, 0]
     t_sp = magnetic_kernel_2d(mesh, obs_x, obs_z, GeomagneticField(B0, -90.0, 0.0))[0, 0]
-    t_eq = magnetic_kernel_2d(mesh, obs_x, obs_z, GeomagneticField(B0, 0.0, 0.0), profile_azimuth_deg=0.0)[0, 0]
+    t_eq = magnetic_kernel_2d(
+        mesh, obs_x, obs_z, GeomagneticField(B0, 0.0, 0.0), profile_azimuth_deg=0.0
+    )[0, 0]
 
     assert abs(t_np - expected_pole) / expected_pole < 2e-3
     assert abs(t_sp - expected_pole) / expected_pole < 2e-3
@@ -118,7 +123,9 @@ def test_magnetic_25d_laplace_my_component_and_3d_quadrature():
     assert np.max(np.abs(Tyy)) > 1e-3
 
     for az in [0.0, 63.4, 90.0, 117.7]:
-        f = unit_vector_profile_frame(UMBUL_NITI_IGRF.inclination_deg, UMBUL_NITI_IGRF.declination_deg, az)
+        f = unit_vector_profile_frame(
+            UMBUL_NITI_IGRF.inclination_deg, UMBUL_NITI_IGRF.declination_deg, az
+        )
         A_m = magnetic_kernel_25d(mesh, obs_x, obs_z, Y, UMBUL_NITI_IGRF, profile_azimuth_deg=az)[:, 0]
         _, tm_ref = _gauss_quad_3d_grav_and_mag(
             200.0, 320.0, Y, 100.0, 220.0, obs_x, obs_z, UMBUL_NITI_IGRF.B0_nT, f, f, nq=32
@@ -128,3 +135,17 @@ def test_magnetic_25d_laplace_my_component_and_3d_quadrature():
     A_2d = magnetic_kernel_2d(mesh, obs_x, obs_z, UMBUL_NITI_IGRF, profile_azimuth_deg=63.4)[:, 0]
     A_big = magnetic_kernel_25d(mesh, obs_x, obs_z, 1e6, UMBUL_NITI_IGRF, profile_azimuth_deg=63.4)[:, 0]
     assert np.linalg.norm(A_big - A_2d) / np.linalg.norm(A_2d) < 1e-6
+
+
+def test_forward_kernel_input_validation_guards():
+    mesh = Mesh2D(x_edges=np.array([0.0, 100.0]), z_edges=np.array([10.0, 60.0]))
+    with pytest.raises(ValueError, match="finite"):
+        gravity_kernel_2d(mesh, np.array([np.nan]), np.array([-1.0]))
+    with pytest.raises(ValueError, match="does not match"):
+        gravity_kernel_2d(mesh, np.array([10.0, 20.0, 30.0]), np.array([-1.0, -2.0]))
+    with pytest.raises(ValueError, match="strictly above"):
+        gravity_kernel_2d(mesh, np.array([50.0]), np.array([25.0]))
+    with pytest.raises(ValueError, match="half_strike_y"):
+        gravity_kernel_25d(mesh, np.array([50.0]), np.array([-1.0]), half_strike_y=0.0)
+    with pytest.raises(ValueError, match="half_strike_y"):
+        magnetic_kernel_25d(mesh, np.array([50.0]), np.array([-1.0]), half_strike_y=-5.0, field=UMBUL_NITI_IGRF)

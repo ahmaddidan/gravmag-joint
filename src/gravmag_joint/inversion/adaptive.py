@@ -1,17 +1,19 @@
 """
 End-to-End Self-Adaptive Cross-Gradient Joint Inversion Framework (SA-AdaP-CG).
 
-Eliminates ALL manual parameter tuning (beta, lambda_g, lambda_m, lambda_cg, lr_g, lr_m, eps)
-using four coupled, deterministic stages:
-  Stage 1: Noise-normalized sensitivity depth weighting (Li & Oldenburg, 2000).
-  Stage 2: Decoupled warm-started Morozov discrepancy calibration (or L-curve if noiseless)
-           + contrast-adaptive cross-gradient gradient-scale stabilizers (eps_g, eps_m).
-  Stage 3: Discrepancy-Guarded Homotopy Continuation (DGHC) automatically adapting lambda_cg
+Automates depth weighting, Tikhonov regularization calibration, cross-gradient
+coupling continuation, and curvature-preconditioned optimization in three stages:
+  Stage 1: Sensitivity depth weighting (Li & Oldenburg, 2000), decoupled
+           warm-started Morozov discrepancy calibration (or discrete L-curve
+           when noiseless), and contrast-scaled cross-gradient stabilizers
+           (eps_g, eps_m).
+  Stage 2: Discrepancy-Guarded Homotopy Continuation (DGHC) adapting lambda_cg
            until max(chi2_g, chi2_m) approaches chi2_tol (default 1.10).
-  Stage 4: Curvature-preconditioned AdaP-ADAM (CPU or zero-sync PyTorch GPU T4) with exact O(M)
-           cross-gradient Gauss-Newton diagonal preconditioning and homotopy continuation.
+  Stage 3: Curvature-preconditioned AdaP-ADAM (CPU or PyTorch CUDA/CPU) with
+           exact O(M) cross-gradient Gauss-Newton diagonal preconditioning.
 """
 import time
+
 import numpy as np
 import pandas as pd
 
@@ -19,8 +21,8 @@ from ..mesh import Mesh2D
 from ..regularization.depth_weighting import sensitivity_depth_weight
 from ..regularization.selection import (
     morozov_bisection_decoupled,
-    select_lambda_noiseless_lcurve,
     select_lambda_cg_dghc,
+    select_lambda_noiseless_lcurve,
 )
 from .objective import JointInversionProblem
 from .result import AdaptiveInversionResult

@@ -7,13 +7,14 @@ directly on GitHub and loaded cleanly by inversion scripts without re-simulating
 """
 from dataclasses import dataclass
 from pathlib import Path
+
 import numpy as np
 
+from .. import __version__
 from ..constants import UMBUL_NITI_IGRF, GeomagneticField
 from ..forward.gravity import gravity_kernel_2d
 from ..forward.magnetic import magnetic_kernel_2d
 from .synthetic_models import SyntheticCase
-
 
 COLUMNS_HEADER = (
     "Station_X(m) Station_Z(m) "
@@ -40,6 +41,10 @@ class SyntheticObservationFile:
     d_m_obs: np.ndarray
     sigma_m: np.ndarray
 
+    @property
+    def B0_nT(self) -> float:
+        return self.b0_nT
+
 
 def synthetic_dataset_filename(model_name: str, noise_pct: float) -> str:
     """Canonical filename matching `Data_Synthetic_<Model>_noise<N>pct.txt`."""
@@ -57,7 +62,9 @@ def generate_synthetic_observations(
     """Compute exact 2D forward responses and add pure relative Gaussian noise."""
     rng = np.random.default_rng(int(seed))
     A_g = gravity_kernel_2d(case.mesh, case.obs_x, case.obs_z)
-    A_m = magnetic_kernel_2d(case.mesh, case.obs_x, case.obs_z, field, profile_azimuth_deg=profile_azimuth_deg)
+    A_m = magnetic_kernel_2d(
+        case.mesh, case.obs_x, case.obs_z, field, profile_azimuth_deg=profile_azimuth_deg
+    )
     dg_clean = A_g @ case.rho_true
     dm_clean = A_m @ case.chi_true
 
@@ -97,14 +104,14 @@ def save_synthetic_dataset_txt(obs: SyntheticObservationFile, out_path: Path, de
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     lines = [
-        "# Synthetic 2D Gravity and Magnetic Benchmark Dataset (gravmag-joint v3.0.0)",
+        f"# Synthetic 2D Gravity and Magnetic Benchmark Dataset (gravmag-joint v{__version__})",
         f"# model_name: {obs.model_name}",
         f"# description: {description or obs.model_name}",
         f"# noise_pct: {obs.noise_pct:g}",
         f"# seed: {obs.seed}",
         f"# inclination_deg: {obs.inclination_deg:.6f}",
         f"# declination_deg: {obs.declination_deg:.6f}",
-        f"# b0_nT: {obs.b0_nT:.2f}",
+        f"# B0_nT: {obs.b0_nT:.2f}",
         f"# profile_azimuth_deg: {obs.profile_azimuth_deg:.6f}",
         f"# n_stations: {len(obs.obs_x)}",
         COLUMNS_HEADER,
@@ -142,13 +149,14 @@ def load_synthetic_dataset_txt(path: Path) -> SyntheticObservationFile:
     if arr.ndim != 2 or arr.shape[1] != 8:
         raise ValueError(f"Expected 8 columns in {path}, got shape {arr.shape}")
 
+    b0_raw = meta.get("B0_nT", meta.get("b0_nT", UMBUL_NITI_IGRF.B0_nT))
     return SyntheticObservationFile(
         model_name=meta.get("model_name", path.stem),
         noise_pct=float(meta.get("noise_pct", 2.0)),
         seed=int(float(meta.get("seed", 42))),
         inclination_deg=float(meta.get("inclination_deg", UMBUL_NITI_IGRF.inclination_deg)),
         declination_deg=float(meta.get("declination_deg", UMBUL_NITI_IGRF.declination_deg)),
-        b0_nT=float(meta.get("b0_nT", UMBUL_NITI_IGRF.B0_nT)),
+        b0_nT=float(b0_raw),
         profile_azimuth_deg=float(meta.get("profile_azimuth_deg", 0.0)),
         obs_x=arr[:, 0],
         obs_z=arr[:, 1],

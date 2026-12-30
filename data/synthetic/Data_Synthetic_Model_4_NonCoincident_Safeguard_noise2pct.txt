@@ -5,7 +5,7 @@
 # seed: 42
 # inclination_deg: -27.420000
 # declination_deg: 0.584000
-# b0_nT: 44213.00
+# B0_nT: 44213.00
 # profile_azimuth_deg: 0.000000
 # n_stations: 61
 Station_X(m) Station_Z(m) Gravity_Clean(mGal) Gravity_Obs(mGal) Gravity_Sigma(mGal) TMI_Clean(nT) TMI_Obs(nT) TMI_Sigma(nT)

@@ -1,20 +1,13 @@
 """
-Publication-Quality Geophysical Visualization Module (300 DPI, Crameri et al., 2020).
+Geophysical visualization utilities (300 DPI, Crameri et al., 2020).
 
-Design principles:
-  - ZERO `matplotlib.use(...)` side effect at import time (works identically in headless CI
-    via MPLBACKEND=Agg and interactively in Jupyter/Colab notebooks).
-  - Perceptually uniform diverging colormaps (`RdBu_r`, `PuOr_r`) centered at zero for signed
-    physical contrasts; sequential `viridis_r` with logarithmic ticks & DOI sensitivity fading for ERT.
-  - Vectorized true-body edge outlines (`draw_body_outlines`, inspired by the supervisor's
-    GravMag-Join convention) including solid active + dashed non-coincident outlines for Model 4.
-  - Core-clipped field sections with vertical `Hot Spring` marker, ±sigma error bars, and
-    low-coverage lateral edge shading.
+No matplotlib backend mutation occurs at import time, allowing identical use
+under headless CI (MPLBACKEND=Agg) and interactive Jupyter/Colab sessions.
 """
-import numpy as np
 import matplotlib.pyplot as plt
+import numpy as np
 from matplotlib.collections import LineCollection
-from matplotlib.colors import TwoSlopeNorm, LogNorm
+from matplotlib.colors import LogNorm, TwoSlopeNorm
 
 from ..mesh import Mesh2D
 
@@ -44,17 +37,12 @@ def draw_body_outlines(
     linestyle: str = "-",
     alpha: float = 0.90,
 ):
-    """
-    Vectorized true-body boundary outlines along cell edges where discrete unit values change
-    (generalized from the supervisor's GravMag-Join `garis_tepi` helper).
-    """
+    """Vectorized true-body boundary outlines along cell edges where discrete unit values change."""
     arr = mesh.reshape_2d(field_or_labels)
-    # Quantize continuous model slightly so floating-point noise never triggers false edges
     q = np.round(arr, 6)
     xe, ze = mesh.x_edges, mesh.z_edges
     segs = []
 
-    # Vertical edges between columns j and j+1
     v_diff = q[:, :-1] != q[:, 1:]
     iz_v, ix_v = np.nonzero(v_diff)
     if len(iz_v):
@@ -63,7 +51,6 @@ def draw_body_outlines(
         v_segs = np.stack([np.column_stack([x_v, z0_v]), np.column_stack([x_v, z1_v])], axis=1)
         segs.append(v_segs)
 
-    # Horizontal edges between rows i and i+1
     h_diff = q[:-1, :] != q[1:, :]
     iz_h, ix_h = np.nonzero(h_diff)
     if len(iz_h):
@@ -74,7 +61,9 @@ def draw_body_outlines(
 
     if segs:
         all_segs = np.concatenate(segs, axis=0)
-        lc = LineCollection(all_segs, colors=color, linewidths=linewidth, linestyles=linestyle, alpha=alpha, zorder=5)
+        lc = LineCollection(
+            all_segs, colors=color, linewidths=linewidth, linestyles=linestyle, alpha=alpha, zorder=5
+        )
         ax.add_collection(lc)
 
 
@@ -86,28 +75,26 @@ def plot_joint_comparison(
     results: list,
     title: str,
     save_path: str,
-    rho_true: np.ndarray = None,
-    chi_true: np.ndarray = None,
+    rho_true: np.ndarray | None = None,
+    chi_true: np.ndarray | None = None,
     rho_lim: float = 0.45,
     chi_lim: float = 0.035,
-    sigma_g: np.ndarray = None,
-    sigma_m: np.ndarray = None,
-    x_clip: tuple = None,
-    hotspring_x: float = None,
-    edge_mask_x: tuple = None,
+    sigma_g: np.ndarray | None = None,
+    sigma_m: np.ndarray | None = None,
+    x_clip: tuple | None = None,
+    hotspring_x: float | None = None,
+    edge_mask_x: tuple | None = None,
 ):
-    """
-    Multi-panel publication figure comparing data fits and recovered density & susceptibility
-    across solvers. Supports true-body red outlines (synthetic) and core-clipped sections with
-    vertical Hot Spring marker & edge-uncertainty shading (field profiles).
-    """
+    """Multi-panel figure comparing data fits and recovered density & susceptibility across solvers."""
+    if not results:
+        raise ValueError("`results` must contain at least one InversionResult.")
+    _ = sigma_m  # retained for API compatibility
     set_pub_style()
     n_cols = len(results) + (1 if rho_true is not None else 0)
     fig, axes = plt.subplots(3, n_cols, figsize=(3.85 * n_cols, 8.8), constrained_layout=True)
     if n_cols == 1:
         axes = axes[:, None]
 
-    # Shared y-limits for Row 0 across all columns for clean visual comparison
     g_all = [d_g_obs] + [r.d_g_pred for r in results]
     m_all = [d_m_obs] + [r.d_m_pred for r in results]
     g_lo, g_hi = min(float(np.min(a)) for a in g_all), max(float(np.max(a)) for a in g_all)
@@ -198,7 +185,9 @@ def plot_joint_comparison(
             draw_body_outlines(axes[1, c], mesh, rho_true, color="crimson", linewidth=1.4, linestyle="-")
             if has_noncoincident and chi_true is not None:
                 mag_only = np.where((np.abs(chi_true) > 1e-12) & (np.abs(rho_true) <= 1e-12), 1.0, 0.0)
-                draw_body_outlines(axes[1, c], mesh, mag_only, color="dimgray", linewidth=1.1, linestyle="--", alpha=0.8)
+                draw_body_outlines(
+                    axes[1, c], mesh, mag_only, color="dimgray", linewidth=1.1, linestyle="--", alpha=0.8
+                )
 
         im_m_last = axes[2, c].pcolormesh(
             mesh.x_edges, mesh.z_edges, mesh.reshape_2d(res.m_m),
@@ -207,16 +196,18 @@ def plot_joint_comparison(
         axes[2, c].set_xlim(xlim)
         axes[2, c].invert_yaxis()
         axes[2, c].set_xlabel("Distance (m)")
-        axes[2, c].set_title(
-            rf"$\Delta\chi$ | RMS={res.final_metrics['rms_m_nT']:.2f} nT | $\hat{{\tau}}$={res.final_metrics['tau_hat_rms']:.3f}"
-        )
+        rms_m = res.final_metrics["rms_m_nT"]
+        tau_rms = res.final_metrics["tau_hat_rms"]
+        axes[2, c].set_title(rf"$\Delta\chi$ | RMS={rms_m:.2f} nT | $\hat{{\tau}}$={tau_rms:.3f}")
         if c == 0:
             axes[2, c].set_ylabel("Depth (m)")
         if chi_true is not None:
             draw_body_outlines(axes[2, c], mesh, chi_true, color="crimson", linewidth=1.4, linestyle="-")
             if has_noncoincident and rho_true is not None:
                 grav_only = np.where((np.abs(rho_true) > 1e-12) & (np.abs(chi_true) <= 1e-12), 1.0, 0.0)
-                draw_body_outlines(axes[2, c], mesh, grav_only, color="dimgray", linewidth=1.1, linestyle="--", alpha=0.8)
+                draw_body_outlines(
+                    axes[2, c], mesh, grav_only, color="dimgray", linewidth=1.1, linestyle="--", alpha=0.8
+                )
 
         # Field profile annotations: vertical Hot Spring line + low-coverage lateral edge shading
         if hotspring_x is not None:
@@ -263,15 +254,23 @@ def plot_convergence_comparison(results: list, title: str, save_path: str, chi2_
         axes[3].semilogy(it, np.maximum(np.asarray(h["phi_cg"]), 1e-12), lw=1.7, color=col)
 
     axes[0].set_title(r"Objective $\Phi$ vs Iteration")
-    axes[0].set_xlabel("Iteration"); axes[0].set_ylabel(r"$\Phi$ (log)"); axes[0].grid(True, alpha=0.3); axes[0].legend(fontsize=7.0)
+    axes[0].set_xlabel("Iteration")
+    axes[0].set_ylabel(r"$\Phi$ (log)")
+    axes[0].grid(True, alpha=0.3)
+    axes[0].legend(fontsize=7.0)
     axes[1].set_title(r"Objective $\Phi$ vs Wall-Clock Time")
-    axes[1].set_xlabel("Time (s)"); axes[1].grid(True, alpha=0.3)
+    axes[1].set_xlabel("Time (s)")
+    axes[1].grid(True, alpha=0.3)
     axes[2].set_title(r"Reduced $\chi^2$ (Solid=G, Dash=M)")
     axes[2].axhline(1.0, color="k", ls=":", lw=1.0)
     axes[2].axhline(chi2_tol, color="gray", ls="-.", lw=0.9)
-    axes[2].set_xlabel("Iteration"); axes[2].set_ylabel(r"$\chi^2_{\mathrm{red}}$"); axes[2].grid(True, alpha=0.3)
+    axes[2].set_xlabel("Iteration")
+    axes[2].set_ylabel(r"$\chi^2_{\mathrm{red}}$")
+    axes[2].grid(True, alpha=0.3)
     axes[3].set_title(r"Cross-Gradient $\Phi_{\mathrm{CG}}$")
-    axes[3].set_xlabel("Iteration"); axes[3].set_ylabel(r"$\Phi_{\mathrm{CG}}$"); axes[3].grid(True, alpha=0.3)
+    axes[3].set_xlabel("Iteration")
+    axes[3].set_ylabel(r"$\Phi_{\mathrm{CG}}$")
+    axes[3].grid(True, alpha=0.3)
     fig.suptitle(title, fontsize=11.5, fontweight="bold")
     fig.savefig(save_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
@@ -283,7 +282,7 @@ def plot_lambda_cg_tradeoff(
     chi2_tol: float,
     title: str,
     save_path: str,
-    dghc_point: tuple = None,
+    dghc_point: tuple | None = None,
 ):
     """Cross-gradient trade-off curve with optional DGHC self-adaptive operating point star."""
     set_pub_style()
@@ -302,16 +301,36 @@ def plot_lambda_cg_tradeoff(
     ax2.set_ylabel(r"Normalized cross-gradient RMS $\hat{\tau}$", color="#1b9e77")
 
     if selected_lambda_cg > 0:
-        ax1.axvline(selected_lambda_cg, color="#7570b3", lw=2.0, alpha=0.75, label=rf"DGHC $\lambda_{{\mathrm{{CG}}}}^*$={selected_lambda_cg:.1f}")
+        ax1.axvline(
+            selected_lambda_cg,
+            color="#7570b3",
+            lw=2.0,
+            alpha=0.75,
+            label=rf"DGHC $\lambda_{{\mathrm{{CG}}}}^*$={selected_lambda_cg:.1f}",
+        )
     if dghc_point is not None:
         l_star, tau_star = dghc_point
-        ax2.plot([l_star], [tau_star], marker="*", ms=12, color="gold", mec="k", zorder=10, label=rf"DGHC ($\hat{{\tau}}$={tau_star:.3f})")
+        ax2.plot(
+            [l_star],
+            [tau_star],
+            marker="*",
+            ms=12,
+            color="gold",
+            mec="k",
+            zorder=10,
+            label=rf"DGHC ($\hat{{\tau}}$={tau_star:.3f})",
+        )
 
     h1, l1 = ax1.get_legend_handles_labels()
     h2, l2 = ax2.get_legend_handles_labels()
     ax1.legend(
-        h1 + h2, l1 + l2, fontsize=7.3,
-        loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=3, framealpha=0.92,
+        h1 + h2,
+        l1 + l2,
+        fontsize=7.3,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.16),
+        ncol=3,
+        framealpha=0.92,
     )
     ax1.set_title(title)
     fig.savefig(save_path, dpi=300, bbox_inches="tight")
@@ -326,23 +345,26 @@ def plot_regime_sensitivity(df, title: str, save_path: str):
         "Standard ADAM (1-LR)": ("#c62828", "s-"),
         "Dual-LR ADAM (Tuned)": ("#d95f02", "o--"),
         "AdaP-ADAM (Proposed)": ("#1b9e77", "^-"),
-        "AdaP-ADAM (GPU T4)": ("#1b9e77", "^-"),
+        "AdaP-ADAM (CUDA)": ("#1b9e77", "^-"),
     }
     for solver, grp in df.groupby("solver"):
         if solver.startswith("Jacobi"):
             continue
-        grp = grp.sort_values("lambda_scale")
+        grp_sorted = grp.sort_values("lambda_scale")
         col, fmt = style_map.get(solver, ("#7570b3", "d-"))
-        gaps = grp["phi_gap_pct"].values
-        scales = grp["lambda_scale"].values
+        gaps = grp_sorted["phi_gap_pct"].values
+        scales = grp_sorted["lambda_scale"].values
         ax.loglog(scales, np.maximum(gaps, 1e-5), fmt, color=col, lw=1.8, ms=5.5, label=solver)
-        # Transparently mark any non-convex point where solver achieved a strictly lower Phi than L-BFGS-B
-        for sc, gp in zip(scales, gaps):
+        for sc, gp in zip(scales, gaps, strict=True):
             if gp < -1e-4:
                 ax.plot([sc], [1e-5], marker="*", ms=11, color="gold", mec="k", zorder=10)
                 ax.annotate(
-                    f"{gp:.2f}% (< L-BFGS-B)", xy=(sc, 1e-5), xytext=(sc * 1.4, 3e-5),
-                    fontsize=7.2, fontweight="bold", color="#1b9e77",
+                    f"{gp:.2f}% (< L-BFGS-B)",
+                    xy=(sc, 1e-5),
+                    xytext=(sc * 1.4, 3e-5),
+                    fontsize=7.2,
+                    fontweight="bold",
+                    color="#1b9e77",
                     arrowprops=dict(arrowstyle="->", color="#1b9e77", lw=0.8),
                 )
     ax.axvline(1.0, color="k", ls=":", lw=1.1, label="Morozov (s = 1)")
@@ -356,9 +378,11 @@ def plot_regime_sensitivity(df, title: str, save_path: str):
 
 
 def plot_ert_section(ert_res, save_path: str, vmin: float = 2.0, vmax: float = 120.0):
-    """Publication-grade 2D ERT section with topography, log-sensitivity DOI mask, and 1:1 fit plot."""
+    """2D ERT resistivity section with topography, log-sensitivity DOI mask, and 1:1 fit plot."""
     set_pub_style()
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10.5, 6.2), gridspec_kw={"height_ratios": [2.2, 1.0]}, constrained_layout=True)
+    fig, (ax1, ax2) = plt.subplots(
+        2, 1, figsize=(10.5, 6.2), gridspec_kw={"height_ratios": [2.2, 1.0]}, constrained_layout=True
+    )
 
     x_e, z_d = ert_res.x_core, ert_res.z_depth
     elev_nodes = np.interp(x_e, ert_res.topo_x, ert_res.topo_z)
@@ -368,7 +392,15 @@ def plot_ert_section(ert_res, save_path: str, vmin: float = 2.0, vmax: float = 1
     log_sens = np.log10(np.maximum(ert_res.sens_2d, 1e-6))
     alpha_mask = np.clip((log_sens - (-3.3)) / ((-1.8) - (-3.3)), 0.08, 1.0)
 
-    im = ax1.pcolormesh(XX, ZZ_elev, ert_res.rho_2d, cmap="viridis_r", norm=LogNorm(vmin=vmin, vmax=vmax), shading="flat", alpha=alpha_mask)
+    im = ax1.pcolormesh(
+        XX,
+        ZZ_elev,
+        ert_res.rho_2d,
+        cmap="viridis_r",
+        norm=LogNorm(vmin=vmin, vmax=vmax),
+        shading="flat",
+        alpha=alpha_mask,
+    )
     ax1.plot(x_e, elev_nodes, "k-", lw=1.5)
     ax1.set_ylabel("Elevation (m a.s.l.)")
     ax1.set_xlabel("Distance along ERT profile (m)")

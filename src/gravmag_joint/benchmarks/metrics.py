@@ -28,18 +28,27 @@ def data_fit_metrics(d_obs: np.ndarray, d_pred: np.ndarray, sigma: np.ndarray) -
 def ssim_2d(img_true: np.ndarray, img_rec: np.ndarray, win_size: int = 5) -> float:
     x = np.asarray(img_true, dtype=np.float64)
     y = np.asarray(img_rec, dtype=np.float64)
-    L = max(float(np.max(x) - np.min(x)), float(np.max(y) - np.min(y)), 1e-12)
-    c1, c2 = (0.01 * L) ** 2, (0.03 * L) ** 2
+    lo = min(float(np.min(x)), float(np.min(y)))
+    hi = max(float(np.max(x)), float(np.max(y)))
+    L = hi - lo
+    if L < 1e-12:
+        return 1.0 if np.allclose(x, y, atol=1e-12) else 0.0
 
-    mu_x = uniform_filter(x, size=win_size, mode="nearest")
-    mu_y = uniform_filter(y, size=win_size, mode="nearest")
-    sig_x2 = np.maximum(uniform_filter(x * x, size=win_size, mode="nearest") - mu_x**2, 0.0)
-    sig_y2 = np.maximum(uniform_filter(y * y, size=win_size, mode="nearest") - mu_y**2, 0.0)
-    sig_xy = uniform_filter(x * y, size=win_size, mode="nearest") - mu_x * mu_y
+    # Shift & scale both fields onto a shared [0, 1] dynamic range so SSIM is
+    # invariant to physical units and avoids signed luminance*covariance cancellation.
+    xn = (x - lo) / L
+    yn = (y - lo) / L
+    c1, c2 = 0.01**2, 0.03**2
+
+    mu_x = uniform_filter(xn, size=win_size, mode="nearest")
+    mu_y = uniform_filter(yn, size=win_size, mode="nearest")
+    sig_x2 = np.maximum(uniform_filter(xn * xn, size=win_size, mode="nearest") - mu_x**2, 0.0)
+    sig_y2 = np.maximum(uniform_filter(yn * yn, size=win_size, mode="nearest") - mu_y**2, 0.0)
+    sig_xy = uniform_filter(xn * yn, size=win_size, mode="nearest") - mu_x * mu_y
 
     num = (2.0 * mu_x * mu_y + c1) * (2.0 * sig_xy + c2)
     den = (mu_x**2 + mu_y**2 + c1) * (sig_x2 + sig_y2 + c2)
-    return float(np.mean(num / np.maximum(den, 1e-15)))
+    return float(np.mean(num / den))
 
 
 def model_recovery_metrics(m_true: np.ndarray, m_rec: np.ndarray, mesh: Mesh2D) -> dict:
@@ -80,7 +89,12 @@ def petrophysical_silhouette(
     s_vals = np.zeros(n)
     for i in range(n):
         same = lab == lab[i]
-        a_i = float(np.sum(dmat[i, same]) / (np.sum(same) - 1)) if np.sum(same) > 1 else 0.0
+        n_same = int(np.sum(same))
+        if n_same <= 1:
+            # Singleton cluster has silhouette 0 by definition (Rousseeuw, 1987)
+            s_vals[i] = 0.0
+            continue
+        a_i = float(np.sum(dmat[i, same]) / (n_same - 1))
         b_i = np.inf
         for u in uniq:
             if u != lab[i]:

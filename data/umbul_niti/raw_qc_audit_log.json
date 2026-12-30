@@ -1,17 +1,21 @@
 {
+  "kml_file": "AKUISISI_GEOFISIKA_GEOTHERMAL.kml",
+  "gravity_file": "Worksheet Geotermal.xlsx",
+  "magnetic_file": "Pengolahan Geotermal Magnetik A.xlsx",
   "n_gravity_stations": 25,
   "n_magnetic_stations": 49,
   "gravity_qc_log": [
-    "[GRAVITY QC] T-1 (Day 1): Proven digit transposition 1587->1578 on G2,G3 (frac spread 0.005 mGal); +6.000 mGal",
-    "[GRAVITY QC] T-24 (Day 2): Proven single-digit typo ([1584, 1584, 1586] -> 1584, frac spread 0.0084 mGal); -0.6667 mGal"
+    "[GRAVITY QC] T-1 (Day 1): Digit transposition 1587->1578 on G2,G3 (frac spread 0.0049 mGal); +6.000 mGal",
+    "[GRAVITY QC] T-5 (Day 2): Recorded GPS (534658,9411348) lies 1083.2 m from planned KML (534203,9410365); retained because workbook UTM and Lat/Lon agree internally",
+    "[GRAVITY QC] T-24 (Day 2): Single-digit typo ([1584, 1584, 1586] -> 1584, frac spread 0.0084 mGal); -0.6667 mGal"
   ],
   "magnetic_qc_log": [
     "[MAG QC] ST-1 (Day 1): Outlier reading removed ([44287.51, 44288.7, 44255.83] -> mean 44288.10)",
     "[MAG QC] ST-10 (Day 1): Outlier reading removed ([44268.32, 44323.8, 44323.47] -> mean 44323.64)",
     "[MAG QC] ST-12 (Day 1): UTM typo (535466,9410644) -> KML (535470,9410876) [err=232m]",
     "[MAG QC] ST-19 (Day 2): UTM typo (535149,9441168) -> KML (535137,9411675) [err=29493m]",
-    "[MAG QC] Pure per-day diurnal reduction + unified IGRF (44213.0 nT) applied (ST-27/ST-18 cross-day pair at 119 m agrees within -6.2 nT). High-gradient local spikes flagged (NOT altered): ['ST-13', 'ST-32', 'ST-40']",
-    "[MAG QC] ST-43..ST-49 (7 northern stations): fixed Excel diurnal formula bug referencing Day-1 base rows."
+    "[MAG QC] Per-day diurnal reduction + unified IGRF (44213.0 nT) applied (ST-27/ST-18 cross-day pair at 119 m agrees within -6.21 nT). High-gradient local spikes flagged (not altered): ['ST-13', 'ST-32', 'ST-40']",
+    "[MAG QC] ST-43..ST-49 (7 northern stations): fixed Excel diurnal formula referencing Day-1 base rows."
   ],
   "gravity_cba_raw_range_mGal": [
     31.395516319275252,

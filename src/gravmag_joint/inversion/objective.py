@@ -10,16 +10,17 @@ where reduced chi-squared at target noise std sigma_i is:
     chi2_g = 2 * Phi_dg ~ 1.0,    chi2_m = 2 * Phi_dm ~ 1.0.
 """
 from dataclasses import dataclass, field
+
 import numpy as np
 
 from ..mesh import Mesh2D
-from ..regularization.operators import build_gradient_operators, build_tikhonov_matrix
 from ..regularization.cross_gradient import (
     _cg_partials,
-    cross_gradient_value_and_grad,
     cross_gradient_gn_diag,
     cross_gradient_gn_matvec,
+    cross_gradient_value_and_grad,
 )
+from ..regularization.operators import build_gradient_operators, build_tikhonov_matrix
 
 
 @dataclass
@@ -65,6 +66,16 @@ class JointInversionProblem:
         self.n_g = len(self.d_g)
         self.n_m = len(self.d_m)
         self.M = self.mesh.n_cells
+        if self.n_g == 0 or self.n_m == 0:
+            raise ValueError("Observation arrays d_g and d_m must be non-empty.")
+        if self.A_g.shape != (self.n_g, self.M):
+            raise ValueError(f"A_g shape {self.A_g.shape} does not match ({self.n_g}, {self.M}).")
+        if self.A_m.shape != (self.n_m, self.M):
+            raise ValueError(f"A_m shape {self.A_m.shape} does not match ({self.n_m}, {self.M}).")
+        if np.any(self.sigma_g <= 0.0) or np.any(self.sigma_m <= 0.0):
+            raise ValueError("Observation uncertainties sigma_g and sigma_m must be strictly positive.")
+        if self.lambda_g < 0.0 or self.lambda_m < 0.0 or self.lambda_cg < 0.0:
+            raise ValueError("Regularization weights lambda_g, lambda_m, lambda_cg must be non-negative.")
 
         if self.rho_ref_scale is None:
             self.rho_ref_scale = 0.5 * float(self.rho_bounds[1] - self.rho_bounds[0])
@@ -146,6 +157,8 @@ class JointInversionProblem:
             if self.eps_m_override is not None
             else self.cg_eps_frac * (self.chi_ref_scale / h_char)
         )
+        if self.eps_g <= 0.0 or self.eps_m <= 0.0:
+            raise ValueError("Cross-gradient stabilizers eps_g and eps_m must be strictly positive.")
 
         # Quadratic diagonal Jacobi preconditioner D = diag(H_quad)^(-1/2)
         diag_Hg = self.data_diag_g + self.lambda_g * self.R_g_diag
@@ -325,9 +338,8 @@ class JointInversionProblem:
         grad_all = np.concatenate([grad_g, grad_m])
 
         if return_breakdown:
-            # Zero redundant matvecs: unscaled residual == weighted residual * sigma
-            res_g_phys = rg * self.sigma_g
-            res_m_phys = rm * self.sigma_m
+            res_g_phys = rg / self.inv_sig_g
+            res_m_phys = rm / self.inv_sig_m
             tau_rms = 0.0 if tau_hat is None else float(np.sqrt(np.mean(tau_hat * tau_hat)))
             info = {
                 "phi_total": phi_total,

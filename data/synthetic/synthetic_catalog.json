@@ -2,7 +2,7 @@
   {
     "filename": "Data_Synthetic_Model_0_SingleBlock_noise2pct.txt",
     "model_name": "Model_0_SingleBlock",
-    "description": "Single prism (+0.35 g/cm3, +0.025 SI) at z=125-300 m for depth-weighting & L-curve calibration.",
+    "description": "Single prism (+0.35 g/cm3, +0.025 SI) at z=125-300 m for calibration.",
     "noise_pct": 2.0,
     "seed": 42,
     "n_stations": 61,
@@ -26,7 +26,7 @@
   {
     "filename": "Data_Synthetic_Model_2_HorstGraben_noise2pct.txt",
     "model_name": "Model_2_HorstGraben",
-    "description": "Three-body Horst-Graben structural analog (2 dense/magnetic horsts flanking a demagnetized graben).",
+    "description": "Three-body Horst-Graben analog (two dense/magnetic horsts flanking a demagnetized graben).",
     "noise_pct": 2.0,
     "seed": 42,
     "n_stations": 61,
@@ -38,7 +38,7 @@
   {
     "filename": "Data_Synthetic_Model_3_Geothermal_QTl_noise2pct.txt",
     "model_name": "Model_3_Geothermal_QTl",
-    "description": "Flagship Umbul Niti hydrothermal fault-alteration analog with dipping upflow corridor & mixed petrophysical signs.",
+    "description": "Umbul Niti hydrothermal fault-alteration analog with dipping corridor and mixed petrophysical signs.",
     "noise_pct": 2.0,
     "seed": 42,
     "n_stations": 61,
@@ -62,7 +62,7 @@
   {
     "filename": "Data_Synthetic_Model_3_Geothermal_QTl_noise0pct.txt",
     "model_name": "Model_3_Geothermal_QTl",
-    "description": "Flagship Umbul Niti hydrothermal fault-alteration analog with dipping upflow corridor & mixed petrophysical signs.",
+    "description": "Umbul Niti hydrothermal fault-alteration analog with dipping corridor and mixed petrophysical signs.",
     "noise_pct": 0.0,
     "seed": 42,
     "n_stations": 61,
@@ -74,7 +74,7 @@
   {
     "filename": "Data_Synthetic_Model_3_Geothermal_QTl_noise1pct.txt",
     "model_name": "Model_3_Geothermal_QTl",
-    "description": "Flagship Umbul Niti hydrothermal fault-alteration analog with dipping upflow corridor & mixed petrophysical signs.",
+    "description": "Umbul Niti hydrothermal fault-alteration analog with dipping corridor and mixed petrophysical signs.",
     "noise_pct": 1.0,
     "seed": 42,
     "n_stations": 61,
@@ -86,7 +86,7 @@
   {
     "filename": "Data_Synthetic_Model_3_Geothermal_QTl_noise5pct.txt",
     "model_name": "Model_3_Geothermal_QTl",
-    "description": "Flagship Umbul Niti hydrothermal fault-alteration analog with dipping upflow corridor & mixed petrophysical signs.",
+    "description": "Umbul Niti hydrothermal fault-alteration analog with dipping corridor and mixed petrophysical signs.",
     "noise_pct": 5.0,
     "seed": 42,
     "n_stations": 61,
@@ -98,7 +98,7 @@
   {
     "filename": "Data_Synthetic_Model_3_Geothermal_QTl_noise10pct.txt",
     "model_name": "Model_3_Geothermal_QTl",
-    "description": "Flagship Umbul Niti hydrothermal fault-alteration analog with dipping upflow corridor & mixed petrophysical signs.",
+    "description": "Umbul Niti hydrothermal fault-alteration analog with dipping corridor and mixed petrophysical signs.",
     "noise_pct": 10.0,
     "seed": 42,
     "n_stations": 61,

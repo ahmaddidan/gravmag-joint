@@ -1,20 +1,18 @@
 """
-Exact 2.5D Non-Linear Finite-Element Gauss-Newton ERT (DC Resistivity) Re-Inversion
-with Exact Surface Topography, Huber/IRLS Robust Data Weighting, and Cumulative
-Sensitivity / DOI Masking (Dey & Morrison 1979; Kemna 2000; Loke 2015).
+2.5D Non-Linear Finite-Element Gauss-Newton ERT (DC Resistivity) Re-Inversion
+with Surface Topography, Huber-IRLS Robust Data Weighting, and Cumulative
+Sensitivity / DOI Masking (Dey & Morrison, 1979; Kemna, 2000; Loke et al., 2003).
 
-Replaces the broken v1 1-step Born approximation (39-48% Rel-RMS, contradicting RES2DINV!)
-with a true non-linear 2.5D PDE solver using Bilinear Q1 finite elements + exact reciprocity
-adjoint Jacobian — zero external conda/pygimli dependencies, 100% reproducible on CPU & Colab!
+Implements a pure NumPy/SciPy bilinear Q1 finite-element 2.5D PDE solver with
+reciprocity adjoint Jacobian assembly.
 
 Supported RES2DINV .dat formats:
   - Type 1: Wenner Alpha (x_start, a, rho_a) -> C1=x, P1=x+a, P2=x+2a, C2=x+3a
-  - Type 7: Wenner-Schlumberger (x_mid or x_start depending on flag, a, n, rho_a):
-      flag=1 (midpoint): C1 = x_mid - (n+0.5)*a, P1 = x_mid - 0.5*a,
-                         P2 = x_mid + 0.5*a,     C2 = x_mid + (n+0.5)*a
+  - Type 7: Wenner-Schlumberger (x_mid or x_start depending on flag, a, n, rho_a)
 """
-from dataclasses import dataclass
 import time
+from dataclasses import dataclass
+
 import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
@@ -57,7 +55,7 @@ class ERTInversionResult:
 
 def parse_res2dinv_dat(dat_path: str) -> ERTDataset:
     """Parse RES2DINV .dat file (Wenner Alpha type=1 or Wenner-Schlumberger type=7) with topography."""
-    with open(dat_path, "r", errors="replace") as f:
+    with open(dat_path, errors="replace") as f:
         lines = [line.strip() for line in f if line.strip()]
 
     title = lines[0]
@@ -70,12 +68,10 @@ def parse_res2dinv_dat(dat_path: str) -> ERTDataset:
     for line in lines[6 : 6 + n_data]:
         parts = line.split()
         if arr_type == 1:
-            # Wenner Alpha: x, a, rho_a
             x_val, a, ra = float(parts[0]), float(parts[1]), float(parts[2])
             x0 = (x_val - 1.5 * a) if loc_flag == 1 else x_val
             c1, p1, p2, c2 = x0, x0 + a, x0 + 2.0 * a, x0 + 3.0 * a
         elif arr_type == 7:
-            # Wenner-Schlumberger: x, a, n, rho_a
             x_val, a, n, ra = float(parts[0]), float(parts[1]), float(parts[2]), float(parts[3])
             if loc_flag == 1:
                 p1, p2 = x_val - 0.5 * a, x_val + 0.5 * a
@@ -100,7 +96,6 @@ def parse_res2dinv_dat(dat_path: str) -> ERTDataset:
     p2 = np.array(p2_l, dtype=np.float64)
     ra = np.array(ra_l, dtype=np.float64)
 
-    # Parse topography section after data lines
     tail = lines[6 + n_data :]
     topo_x_l, topo_z_l = [], []
     if len(tail) >= 3 and tail[0].startswith("2"):
@@ -115,6 +110,8 @@ def parse_res2dinv_dat(dat_path: str) -> ERTDataset:
     if topo_x_l:
         topo_x = np.array(topo_x_l, dtype=np.float64)
         topo_z = np.array(topo_z_l, dtype=np.float64)
+        order = np.argsort(topo_x)
+        topo_x, topo_z = topo_x[order], topo_z[order]
         elec_z = np.interp(elec_x, topo_x, topo_z)
     else:
         topo_x = elec_x.copy()
@@ -190,14 +187,21 @@ def _q1_element_matrices(x_nodes: np.ndarray, z_nodes: np.ndarray):
         dz_dxi = zc @ dN_dxi
         dz_deta = zc @ dN_deta
         detJ = dx_dxi * dz_deta - dx_deta * dz_dxi
-        abs_detJ = np.abs(detJ)
+        if np.any(detJ <= 0.0):
+            raise ValueError(
+                f"Inverted or degenerate Q1 element detected (min detJ={float(np.min(detJ)):.3e})."
+            )
+        abs_detJ = detJ
 
         # Inverse Jacobian: [dxi/dx, deta/dx; dxi/dz, deta/dz]
         inv_det = 1.0 / detJ
         dN_dx = (dz_deta[:, None] * dN_dxi[None, :] - dz_dxi[:, None] * dN_deta[None, :]) * inv_det[:, None]
         dN_dz = (-dx_deta[:, None] * dN_dxi[None, :] + dx_dxi[:, None] * dN_deta[None, :]) * inv_det[:, None]
 
-        K0 += (dN_dx[:, :, None] * dN_dx[:, None, :] + dN_dz[:, :, None] * dN_dz[:, None, :]) * abs_detJ[:, None, None]
+        K0 += (
+            (dN_dx[:, :, None] * dN_dx[:, None, :] + dN_dz[:, :, None] * dN_dz[:, None, :])
+            * abs_detJ[:, None, None]
+        )
         M0 += (N[None, :, None] * N[None, None, :]) * abs_detJ[:, None, None]
 
     # Node global indices for each cell (n_cells, 4)
@@ -216,7 +220,7 @@ class ERTSolver25D:
     2.5D Bilinear Q1 Finite-Element DC Resistivity Forward & Adjoint Sensitivity Engine.
     """
 
-    def __init__(self, ds: ERTDataset, sub_div: int = 2, max_depth_m: float = None):
+    def __init__(self, ds: ERTDataset, sub_div: int = 2, max_depth_m: float | None = None):
         self.ds = ds
         a = ds.spacing_m
         L = float(ds.elec_x[-1] - ds.elec_x[0])
@@ -232,15 +236,15 @@ class ERTSolver25D:
                 for i in range(len(ds.elec_x) - 1)
             ]))
 
-        # Generous geometric horizontal padding (~3*L each side) so Dirichlet boundary is far away
+        # Geometric horizontal padding (~3*L each side) so outer Dirichlet boundaries are distant
         pad_w = [a * (1.6 ** k) for k in range(1, 10)]
         x_left = x_core[0] - np.cumsum(pad_w)[::-1]
         x_right = x_core[-1] + np.cumsum(pad_w)
         self.x_nodes_1d = np.concatenate([x_left, x_core, x_right])
         self.ix_core_start = len(x_left)
-        self.ix_core_end = len(x_left) + len(x_core) - 1  # number of core x-cells = end - start
+        self.ix_core_end = len(x_left) + len(x_core) - 1
 
-        # Vertical depth nodes: fine near surface (~0.35*a), smooth growth down to max_depth_m, then deep padding
+        # Vertical depth nodes: fine near surface (~0.35*a), smooth growth down to max_depth_m, then padding
         dz_core = []
         z_cur = 0.0
         dz0 = 0.35 * a
@@ -261,19 +265,23 @@ class ERTSolver25D:
         self.n_nodes = self.nx_n * self.nz_n
         self.n_cells = self.nx_c * self.nz_c
 
-        # Topography-conforming quadrilateral grid (z positive DOWNWARD relative to max elev)
-        surf_elev = np.interp(self.x_nodes_1d, ds.topo_x, ds.topo_z)
+        # Topography-conforming quadrilateral grid (z positive downward relative to max elevation)
+        order = np.argsort(ds.topo_x)
+        surf_elev = np.interp(self.x_nodes_1d, ds.topo_x[order], ds.topo_z[order])
         z_surf = float(np.max(surf_elev)) - surf_elev  # >= 0 downward
-        # Damp topographic undulation smoothly with depth so deep cells remain rectangular
-        damp = np.exp(-self.z_depth_1d / max(max_depth_m * 1.5, 50.0))
+        # Damp topographic relief smoothly with depth, ensuring dZ/dz_depth > 0 everywhere (no mesh folding)
+        l_damp = max(max_depth_m * 1.5, 2.0 * float(np.max(z_surf)), 50.0)
+        damp = np.exp(-self.z_depth_1d / l_damp)
         X_nodes = np.broadcast_to(self.x_nodes_1d[None, :], (self.nz_n, self.nx_n)).copy()
         Z_nodes = self.z_depth_1d[:, None] + damp[:, None] * z_surf[None, :]
+        Z_nodes_flat = np.broadcast_to(self.z_depth_1d[:, None], (self.nz_n, self.nx_n)).copy()
 
         self.X_nodes = X_nodes
         self.Z_nodes = Z_nodes
         self.K0, self.M0, self.conn = _q1_element_matrices(X_nodes, Z_nodes)
+        K0_flat, M0_flat, _ = _q1_element_matrices(X_nodes, Z_nodes_flat)
 
-        # Precompute sparse assembly indices for ultra-fast matrix assembly
+        # Precompute sparse assembly indices for vectorized matrix assembly
         self._row_idx = np.repeat(self.conn, 4, axis=1).ravel()
         self._col_idx = np.tile(self.conn, (1, 4)).ravel()
 
@@ -302,28 +310,47 @@ class ERTSolver25D:
         self.i_p1 = _find_idx(ds.p1)
         self.i_p2 = _find_idx(ds.p2)
 
-        # Optimal 10-point Gauss-Legendre quadrature in u = ln(ky) covering [1e-3/L, 6/a]
+        # 10-point Gauss-Legendre quadrature in u = ln(ky) covering [0.002/L, 6/a]
         u_min = np.log(0.002 / max(L, 10.0))
         u_max = np.log(6.0 / max(a, 1.0))
         xi_gl, w_gl = np.polynomial.legendre.leggauss(10)
         u_pts = 0.5 * (u_max - u_min) * xi_gl + 0.5 * (u_max + u_min)
         du_w = 0.5 * (u_max - u_min) * w_gl
         self.ky_pts = np.exp(u_pts)
-        # Inverse cosine transform factor: (2/pi) * integral f(ky) dky = (2/pi) * sum f(ky) * ky * du_w
         self.ky_weights = (2.0 / np.pi) * self.ky_pts * du_w
 
-        # RHS matrix for all surface electrodes simultaneously (source = 0.5 for cosine transform!)
+        # RHS matrix for all surface electrodes simultaneously (source = 0.5 for cosine transform)
         n_elec = len(ds.elec_x)
         self.rhs_free = np.zeros((len(self.free_nodes), n_elec), dtype=np.float64)
         self.rhs_free[self.elec_free_idx, np.arange(n_elec)] = 0.5
 
-        # Calibrate slight discretization offset on homogeneous half-space (100 ohm.m)
-        # so residual mesh-singularity bias near source nodes is quantified & verified!
+        # Calibrate Q1 point-source discretization offset strictly on an equivalent FLAT mesh
+        # so real topographic distortion is preserved rather than cancelled out (Kemna, 2000).
         self._hs_ratio = np.ones(len(ds.rho_a), dtype=np.float64)
-        rho_hs_pred = self.forward_and_jacobian(np.full(self.n_cells, 100.0), need_jacobian=False)[0]
-        self.halfspace_raw_err_pct = float(100.0 * np.sqrt(np.mean((rho_hs_pred / 100.0 - 1.0) ** 2)))
-        # Exact singularity correction factor (standard practice in Q1 FEM DC modeling, e.g. Kemna 2000)
-        self._hs_ratio = 100.0 / rho_hs_pred
+        rho_hs_flat = self._forward_homogeneous_with_mats(K0_flat, M0_flat, rho_val=100.0)
+        self.halfspace_raw_err_pct = float(100.0 * np.sqrt(np.mean((rho_hs_flat / 100.0 - 1.0) ** 2)))
+        self._hs_ratio = 100.0 / rho_hs_flat
+
+    def _forward_homogeneous_with_mats(self, K0: np.ndarray, M0: np.ndarray, rho_val: float = 100.0):
+        """Evaluate homogeneous half-space apparent resistivity for given element matrices."""
+        sigma_val = 1.0 / float(rho_val)
+        n_elec = len(self.ds.elec_x)
+        phi_elec_total = np.zeros((n_elec, n_elec), dtype=np.float64)
+        for ky, wk in zip(self.ky_pts, self.ky_weights, strict=True):
+            Ke_val = (sigma_val * (K0 + (ky * ky) * M0)).ravel()
+            A_full = sp.coo_matrix(
+                (Ke_val, (self._row_idx, self._col_idx)), shape=(self.n_nodes, self.n_nodes)
+            ).tocsr()
+            A_free = A_full[self.free_nodes, :][:, self.free_nodes].tocsc()
+            U_free = spla.splu(A_free).solve(self.rhs_free)
+            phi_elec_total += wk * U_free[self.elec_free_idx, :]
+        V_pred = (
+            phi_elec_total[self.i_p1, self.i_c1]
+            - phi_elec_total[self.i_p2, self.i_c1]
+            - phi_elec_total[self.i_p1, self.i_c2]
+            + phi_elec_total[self.i_p2, self.i_c2]
+        )
+        return np.maximum(self.ds.k_geom * V_pred, 1e-6)
 
     def forward_and_jacobian(self, rho_cells: np.ndarray, need_jacobian: bool = True):
         """
@@ -334,37 +361,32 @@ class ERTSolver25D:
         n_elec = len(self.ds.elec_x)
         n_data = len(self.ds.rho_a)
 
-        # Accumulate total surface potential matrix Phi_elec (n_elec, n_elec)
         phi_elec_total = np.zeros((n_elec, n_elec), dtype=np.float64)
-        # Accumulate d(V_i)/d(sigma_e) via exact reciprocity adjoint!
         dV_dsigma = np.zeros((n_data, self.n_cells), dtype=np.float64) if need_jacobian else None
 
-        for ky, wk in zip(self.ky_pts, self.ky_weights):
-            Ke_unit = self.K0 + (ky * ky) * self.M0          # (n_cells, 4, 4)
+        for ky, wk in zip(self.ky_pts, self.ky_weights, strict=True):
+            Ke_unit = self.K0 + (ky * ky) * self.M0
             Ke_val = (sigma[:, None, None] * Ke_unit).ravel()
-            A_full = sp.coo_matrix((Ke_val, (self._row_idx, self._col_idx)), shape=(self.n_nodes, self.n_nodes)).tocsr()
+            A_full = sp.coo_matrix(
+                (Ke_val, (self._row_idx, self._col_idx)), shape=(self.n_nodes, self.n_nodes)
+            ).tocsr()
             A_free = A_full[self.free_nodes, :][:, self.free_nodes].tocsc()
             lu = spla.splu(A_free)
-            U_free = lu.solve(self.rhs_free)                 # (n_free, n_elec)
+            U_free = lu.solve(self.rhs_free)
 
             phi_elec_total += wk * U_free[self.elec_free_idx, :]
 
             if need_jacobian:
                 U_full = np.zeros((self.n_nodes, n_elec), dtype=np.float64)
                 U_full[self.free_nodes, :] = U_free
-                # Gather cell corner potentials: shape (n_cells, 4, n_elec)
                 U_cell = U_full[self.conn, :]
-                # Pre-multiply Ke_unit @ U_cell -> (n_cells, 4, n_elec)
                 KU_cell = np.einsum("cij,cje->cie", Ke_unit, U_cell)
 
-                # Dipole potential differences for every measurement (A-B) and (M-N)
-                # Since K u_s = 0.5 e_s (cosine transform half-space RHS), e_M^T K^{-1} = 2 u_M^T!
-                # Therefore d(V_i)/d(sigma_e) = -2 * wk * (U_M - U_N)^T K_e (U_A - U_B)
-                dU_src = KU_cell[:, :, self.i_c1] - KU_cell[:, :, self.i_c2]  # (n_cells, 4, n_data)
-                dU_rec = U_cell[:, :, self.i_p1] - U_cell[:, :, self.i_p2]    # (n_cells, 4, n_data)
+                # Cosine transform half-space RHS = 0.5 e_s => e_M^T K^{-1} = 2 u_M^T
+                dU_src = KU_cell[:, :, self.i_c1] - KU_cell[:, :, self.i_c2]
+                dU_rec = U_cell[:, :, self.i_p1] - U_cell[:, :, self.i_p2]
                 dV_dsigma -= 2.0 * wk * np.einsum("cad,cad->dc", dU_rec, dU_src)
 
-        # 4-electrode voltage V = (phi(M,A) - phi(N,A)) - (phi(M,B) - phi(N,B))
         V_pred = (
             phi_elec_total[self.i_p1, self.i_c1]
             - phi_elec_total[self.i_p2, self.i_c1]
@@ -376,9 +398,8 @@ class ERTSolver25D:
         if not need_jacobian:
             return rho_a_pred, None
 
-        # Chain rule: d(ln rho_a) / d(ln rho) = (rho_e / V_i) * (-dV_i/dsigma_e * sigma_e^2)
-        #           = -(sigma_e / V_i) * dV_i / dsigma_e
-        J_log = -(dV_dsigma * sigma[None, :]) / np.where(np.abs(V_pred[:, None]) > 1e-15, V_pred[:, None], 1e-15)
+        denom = np.where(np.abs(V_pred[:, None]) > 1e-15, V_pred[:, None], 1e-15)
+        J_log = -(dV_dsigma * sigma[None, :]) / denom
         return rho_a_pred, J_log
 
 
@@ -388,23 +409,24 @@ def invert_ert_25d(
     lam_init: float = 2.0,
     lam_min: float = 0.08,
     huber_k: float = 0.25,
-    max_depth_m: float = None,
+    max_depth_m: float | None = None,
 ) -> ERTInversionResult:
     """
     Run smooth, robust (Huber-IRLS) 2.5D Gauss-Newton ERT inversion on log-resistivity
-    with exact surface topography and cumulative sensitivity (DOI) output.
+    with surface topography and cumulative sensitivity (DOI) output.
     """
     t0 = time.perf_counter()
     solver = ERTSolver25D(ds, sub_div=2, max_depth_m=max_depth_m)
 
-    # Smoothness regularization matrix on (nz_c, nx_c) log-resistivity grid
     nx_c, nz_c = solver.nx_c, solver.nz_c
     rx, cx, vx = [], [], []
     row = 0
     for iz in range(nz_c):
         for ix in range(nx_c - 1):
             c0 = iz * nx_c + ix
-            rx.extend([row, row]); cx.extend([c0, c0 + 1]); vx.extend([-1.0, 1.0])
+            rx.extend([row, row])
+            cx.extend([c0, c0 + 1])
+            vx.extend([-1.0, 1.0])
             row += 1
     Sx = sp.csr_matrix((vx, (rx, cx)), shape=(row, solver.n_cells))
 
@@ -413,11 +435,12 @@ def invert_ert_25d(
     for iz in range(nz_c - 1):
         for ix in range(nx_c):
             c0 = iz * nx_c + ix
-            rz.extend([row, row]); cz.extend([c0, c0 + nx_c]); vz.extend([-1.0, 1.0])
+            rz.extend([row, row])
+            cz.extend([c0, c0 + nx_c])
+            vz.extend([-1.0, 1.0])
             row += 1
     Sz = sp.csr_matrix((vz, (rz, cz)), shape=(row, solver.n_cells))
 
-    # Slightly favor horizontal smoothness (standard for layered volcanic/sedimentary strata)
     RtR = (1.2 * (Sx.T @ Sx) + 1.0 * (Sz.T @ Sz) + 0.01 * sp.eye(solver.n_cells, format="csr")).tocsr()
     RtR_dense = RtR.toarray()
 
@@ -437,7 +460,6 @@ def invert_ert_25d(
         rms_pct = float(100.0 * np.sqrt(np.mean(res ** 2)))
         hist_rms.append(rms_pct)
 
-        # Huber IRLS robust weights after iter 2 (emulates RES2DINV L1 robust + bad datum damping)
         if it >= 2:
             abs_r = np.abs(res)
             w_irls = np.where(abs_r <= huber_k, 1.0, huber_k / np.maximum(abs_r, 1e-9))
@@ -447,21 +469,21 @@ def invert_ert_25d(
         Jw = W_sqrt[:, None] * J
         rw = W_sqrt * res
 
-        # Gauss-Newton normal equations: (J^T W J + lam R^T R) dm = -(J^T W r + lam R^T R (m - m_ref))
         H = Jw.T @ Jw + lam * RtR_dense
         rhs = -(Jw.T @ rw + lam * (RtR @ (m - m_ref)))
         dm = np.linalg.solve(H, rhs)
 
-        # Monotone backtracking line search on robust data + smoothness objective
         phi0 = 0.5 * float(np.dot(rw, rw)) + 0.5 * lam * float((m - m_ref) @ (RtR @ (m - m_ref)))
         step = 1.0
         accepted = False
-        for _ in range(5):
+        for _ in range(6):
             m_try = np.clip(m + step * dm, np.log(0.5), np.log(5000.0))
             ra_try, _ = solver.forward_and_jacobian(np.exp(m_try), need_jacobian=False)
             r_try = W_sqrt * (np.log(ra_try) - d_obs)
-            phi_try = 0.5 * float(np.dot(r_try, r_try)) + 0.5 * lam * float((m_try - m_ref) @ (RtR @ (m_try - m_ref)))
-            if phi_try <= phi0 * 1.001:
+            phi_try = 0.5 * float(np.dot(r_try, r_try)) + 0.5 * lam * float(
+                (m_try - m_ref) @ (RtR @ (m_try - m_ref))
+            )
+            if phi_try <= phi0:
                 m = m_try
                 accepted = True
                 break

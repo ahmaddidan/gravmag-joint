@@ -1,18 +1,19 @@
 """
-Field Data Processing Pipeline for Umbul Niti, South Lampung:
-  - 2D Convex-hull constrained gridding & profile slicing (ZERO out-of-hull extrapolation!)
-  - Transparent Regional-Residual separation: Linear Plane (Poly-1) + Upward Continuation comparison
-  - Distance-weighted observation uncertainty sigma_i(d_nearest) so interpolated points far from
-    actual field stations receive appropriately larger uncertainty in the inversion!
-  - Real topography elevation extraction along each profile (obs_z = -(elev - elev_ref) - sensor_h)
+Field data processing pipeline for Umbul Niti, South Lampung:
+  - 2D convex-hull constrained gridding and profile extraction (no out-of-hull extrapolation)
+  - Regional-residual separation via linear plane (Poly-1) with upward-continuation cross-check
+  - Inverse-distance-inflated observation uncertainty sigma_i(d_nearest)
+  - Topographic station elevation extraction above a flat minimum-elevation mesh datum
 """
 from dataclasses import dataclass
+
 import numpy as np
 import pandas as pd
 from scipy.interpolate import RBFInterpolator
 from scipy.spatial import Delaunay
-from ..constants import UMBUL_NITI_IGRF, HOTSPRING_KML_UTM
-from .rtp import rtp_2d_fft, analytic_signal_2d
+
+from ..constants import HOTSPRING_KML_UTM, UMBUL_NITI_IGRF, GeomagneticField
+from .rtp import analytic_signal_2d, rtp_2d_fft
 
 
 @dataclass
@@ -38,7 +39,7 @@ class FieldProfile2D:
 
 
 def fit_poly1_trend(x: np.ndarray, y: np.ndarray, z: np.ndarray):
-    """Fit robust linear planar regional trend: z_reg = c0 + c1*(x-x0) + c2*(y-y0)."""
+    """Fit linear planar regional trend: z_reg = c0 + c1*(x-x0) + c2*(y-y0)."""
     x0, y0 = float(np.mean(x)), float(np.mean(y))
     A = np.column_stack([np.ones_like(x), (x - x0) / 1000.0, (y - y0) / 1000.0])
     coef, *_ = np.linalg.lstsq(A, z, rcond=None)
@@ -47,7 +48,7 @@ def fit_poly1_trend(x: np.ndarray, y: np.ndarray, z: np.ndarray):
 
 
 def upward_continuation_2d(grid: np.ndarray, dx: float, dy: float, height_m: float) -> np.ndarray:
-    """2D FFT Upward Continuation by `height_m` meters for independent regional-residual check."""
+    """2D FFT upward continuation by `height_m` meters for regional-residual checking."""
     data = np.asarray(grid, dtype=np.float64)
     ny, nx = data.shape
     mean_v = float(np.mean(data))
@@ -70,23 +71,26 @@ def grid_field_maps(
     exclude_mag_spikes: bool = True,
     grav_col: str = "cba_qc_mGal",
     mag_col: str = "tmi_qc_nT",
+    field: GeomagneticField = UMBUL_NITI_IGRF,
+    pseudo_inclination_deg: float | None = -32.0,
 ) -> dict:
     """
-    Build clean 2D regular grids (with convex-hull mask!) for Gravity CBA/Residual,
+    Build 2D regular grids with station convex-hull masks for Gravity CBA/Residual,
     Magnetic TMI/Residual/RTP/ASA, and Elevation.
     """
     gx, gy, gz_val = grav_df["utm_e"].values, grav_df["utm_n"].values, grav_df[grav_col].values
     gelev = grav_df["elev_m"].values
 
-    mag_use = mag_df[~mag_df["is_cultural_spike"]] if exclude_mag_spikes else mag_df
+    if exclude_mag_spikes and "is_cultural_spike" in mag_df.columns:
+        mag_use = mag_df[~mag_df["is_cultural_spike"].astype(bool)]
+    else:
+        mag_use = mag_df
     mx, my, mz_val = mag_use["utm_e"].values, mag_use["utm_n"].values, mag_use[mag_col].values
     melev = mag_use["elev_m"].values
 
-    # Regional-residual via linear planar trend (avoids Poly-2 edge explosion!)
-    _, g_res_pts, g_trend = fit_poly1_trend(gx, gy, gz_val)
-    _, m_res_pts, m_trend = fit_poly1_trend(mx, my, mz_val)
+    _, g_res_pts, _ = fit_poly1_trend(gx, gy, gz_val)
+    _, m_res_pts, _ = fit_poly1_trend(mx, my, mz_val)
 
-    # Common grid spanning union of stations
     e_min = float(min(gx.min(), mx.min()))
     e_max = float(max(gx.max(), mx.max()))
     n_min = float(min(gy.min(), my.min()))
@@ -96,7 +100,7 @@ def grid_field_maps(
     EE, NN = np.meshgrid(e_vec, n_vec)
     pts_grid = np.column_stack([EE.ravel(), NN.ravel()])
 
-    # Smooth thin-plate spline RBF interpolation (mild smoothing avoids station bullseyes)
+    # Near-exact thin-plate spline RBF interpolation on UTM station coordinates (meters)
     rbf_g = RBFInterpolator(np.column_stack([gx, gy]), g_res_pts, kernel="thin_plate_spline", smoothing=0.05)
     rbf_m = RBFInterpolator(np.column_stack([mx, my]), m_res_pts, kernel="thin_plate_spline", smoothing=25.0)
     all_xy = np.vstack([np.column_stack([gx, gy]), np.column_stack([mx, my])])
@@ -107,20 +111,19 @@ def grid_field_maps(
     m_res_grid = rbf_m(pts_grid).reshape(EE.shape)
     elev_grid = rbf_el(pts_grid).reshape(EE.shape)
 
-    # Upward continuation (z = 400 m) regional-residual cross-check
     g_up_reg = upward_continuation_2d(g_res_grid, grid_step_m, grid_step_m, height_m=400.0)
     m_up_reg = upward_continuation_2d(m_res_grid, grid_step_m, grid_step_m, height_m=400.0)
 
-    # Exact Blakely (1995) 2D FFT RTP (with low-latitude amplitude stabilization at I_p = -32 deg) & ASA
     m_rtp_grid = rtp_2d_fft(
-        m_res_grid, dx=grid_step_m, dy=grid_step_m,
-        inclination_deg=UMBUL_NITI_IGRF.inclination_deg,
-        declination_deg=UMBUL_NITI_IGRF.declination_deg,
-        pseudo_inclination_deg=-32.0,
+        m_res_grid,
+        dx=grid_step_m,
+        dy=grid_step_m,
+        inclination_deg=field.inclination_deg,
+        declination_deg=field.declination_deg,
+        pseudo_inclination_deg=pseudo_inclination_deg,
     )
     m_asa_grid = analytic_signal_2d(m_res_grid, dx=grid_step_m, dy=grid_step_m)
 
-    # Exact convex hulls for Gravity & Magnetic station networks
     hull_g = Delaunay(np.column_stack([gx, gy]))
     hull_m = Delaunay(np.column_stack([mx, my]))
     mask_g = (hull_g.find_simplex(pts_grid) >= 0).reshape(EE.shape)

@@ -1,15 +1,11 @@
 """
-Exact analytical 2D and 2.5D magnetic Total Magnetic Intensity (TMI) forward modeling
-for rectangular prisms via Poisson's relation and the exact Nagy (2000) / Blakely (1995)
-gravity-gradient tensor.
+Analytical 2D and 2.5D Total Magnetic Intensity (TMI) forward modeling for
+rectangular prisms via Poisson's relation and the closed-form gravity-gradient
+tensor (Blakely, 1995; Nagy et al., 2000; Kravchinsky et al., 2019).
 
-Key fixes over v1:
-  1. Exact 2.5D tensor INCLUDING T_yy and the cross-profile magnetization component M_y
-     (resolving the 39-78% v1 error on oblique profiles P1=62.9 deg and P2=118.8 deg!).
-  2. Branch-cut-free, cancellation-free closed-form expressions valid for all xi (including xi=0)
-     and all half-strike lengths Y in (0, inf], satisfying Laplace's equation T_xx + T_yy + T_zz = 0
-     to machine precision (~1e-15).
-  3. Exact induced-plus-arbitrary-remanent magnetization direction support.
+Includes the full 2.5D finite-strike tensor (T_xx, T_yy, T_zz, T_xz) with
+out-of-plane strike magnetization M_y, satisfying Laplace's equation
+T_xx + T_yy + T_zz = 0 outside the source, and optional remanent magnetization.
 
 Units:
   - Coordinates: meters (z positive downward; obs_z < z_cell_top)
@@ -17,8 +13,10 @@ Units:
   - Output TMI anomaly Delta_T: nT
 """
 import numpy as np
-from ..constants import GeomagneticField, UMBUL_NITI_IGRF
+
+from ..constants import UMBUL_NITI_IGRF, GeomagneticField
 from ..mesh import Mesh2D
+from .gravity import _validate_obs
 
 
 def unit_vector_profile_frame(
@@ -50,24 +48,17 @@ def magnetic_tensor_2d(
     obs_z: np.ndarray,
 ):
     """
-    Exact 2D (infinite strike Y -> inf) dimensionless gravity-gradient tensor components:
-      T_zz, T_xx (= -T_zz), T_xz
-    such that Delta_T = (B0 / (4*pi)) * [ (f_x m_x - f_z m_z)*(-T_zz) + (f_x m_z + f_z m_x)*T_xz ] ...
-    Specifically:
+    2D (infinite strike Y -> inf) dimensionless gravity-gradient tensor components:
       T_ab = d^2/(dx_o,a dx_o,b) integral_{-inf}^{inf} dy' integral dx' dz' (1/R)
     Returns (T_xx, T_yy, T_zz, T_xz), each shape (n_obs, n_cells), with T_yy = 0.
     """
-    obs_x = np.asarray(obs_x, dtype=np.float64)[:, None]
-    obs_z = np.asarray(obs_z, dtype=np.float64)[:, None]
     x1, x2, z1, z2 = mesh.cell_bounds()
+    ox, oz = _validate_obs(obs_x, obs_z, z1)
 
-    if np.any(z1[None, :] <= obs_z):
-        raise ValueError("Observation z_obs must lie strictly above all mesh cells.")
-
-    xi1 = x1[None, :] - obs_x
-    xi2 = x2[None, :] - obs_x
-    zeta1 = z1[None, :] - obs_z
-    zeta2 = z2[None, :] - obs_z
+    xi1 = x1[None, :] - ox
+    xi2 = x2[None, :] - ox
+    zeta1 = z1[None, :] - oz
+    zeta2 = z2[None, :] - oz
 
     def _corner_zz(xi, zeta):
         return -2.0 * np.arctan2(xi, zeta)
@@ -99,27 +90,23 @@ def magnetic_tensor_25d(
     half_strike_y: float,
 ):
     """
-    Exact 2.5D (finite symmetric half-strike y in [-Y, +Y]) gravity-gradient tensor components:
+    2.5D (finite symmetric half-strike y in [-Y, +Y]) gravity-gradient tensor components:
       (T_xx, T_yy, T_zz, T_xz)
-    By symmetry at y_obs = 0: T_xy = 0 and T_yz = 0, while T_yy != 0 and T_xx + T_yy + T_zz = 0!
+    At y_obs = 0: T_xy = T_yz = 0 by symmetry, while T_yy != 0 and T_xx + T_yy + T_zz = 0.
     """
     if np.isinf(half_strike_y):
         return magnetic_tensor_2d(mesh, obs_x, obs_z)
-    if half_strike_y <= 0:
+    if not np.isfinite(half_strike_y) or half_strike_y <= 0:
         raise ValueError("half_strike_y must be positive.")
 
     Y = float(half_strike_y)
-    obs_x = np.asarray(obs_x, dtype=np.float64)[:, None]
-    obs_z = np.asarray(obs_z, dtype=np.float64)[:, None]
     x1, x2, z1, z2 = mesh.cell_bounds()
+    ox, oz = _validate_obs(obs_x, obs_z, z1)
 
-    if np.any(z1[None, :] <= obs_z):
-        raise ValueError("Observation z_obs must lie strictly above all mesh cells.")
-
-    xi1 = x1[None, :] - obs_x
-    xi2 = x2[None, :] - obs_x
-    zeta1 = z1[None, :] - obs_z
-    zeta2 = z2[None, :] - obs_z
+    xi1 = x1[None, :] - ox
+    xi2 = x2[None, :] - ox
+    zeta1 = z1[None, :] - oz
+    zeta2 = z2[None, :] - oz
 
     def _c_zz(xi, zeta):
         R = np.sqrt(xi * xi + Y * Y + zeta * zeta)

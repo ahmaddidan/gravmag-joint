@@ -9,12 +9,13 @@ CPU Optimization Solvers for Fair Multi-Algorithm Benchmarking:
      + inner projected FISTA with spectral Lipschitz step
 """
 import time
+
 import numpy as np
 from scipy.optimize import minimize
 
+from ..regularization.cross_gradient import _cg_partials, cross_gradient_value_and_grad
 from .objective import JointInversionProblem
 from .result import InversionResult
-from ..regularization.cross_gradient import _cg_partials, cross_gradient_value_and_grad
 
 
 def _projected_grad_norm(x: np.ndarray, g: np.ndarray, lb: np.ndarray, ub: np.ndarray) -> float:
@@ -76,14 +77,21 @@ def solve_single_modality_lbfgsb(
 
     p_lb, p_ub = lb / D, ub / D
     p0 = np.zeros(prob.M, dtype=np.float64) if m0 is None else np.clip(m0 / D, p_lb, p_ub)
-    bounds = list(zip(p_lb, p_ub))
+    bounds = list(zip(p_lb, p_ub, strict=True))
 
     def _fun(pk):
         mk = D * pk
         phi, gm, _, _ = prob.objective_and_grad_single(modality, mk)
         return phi, D * gm
 
-    res = minimize(_fun, p0, method="L-BFGS-B", jac=True, bounds=bounds, options={"maxiter": maxiter, "ftol": ftol, "gtol": gtol, "maxcor": 20})
+    res = minimize(
+        _fun,
+        p0,
+        method="L-BFGS-B",
+        jac=True,
+        bounds=bounds,
+        options={"maxiter": maxiter, "ftol": ftol, "gtol": gtol, "maxcor": 20},
+    )
     m_opt = np.clip(D * res.x, lb, ub)
     phi, _, chi2, phi_m = prob.objective_and_grad_single(modality, m_opt)
     return m_opt, float(chi2), float(phi_m), float(phi), bool(res.success)
@@ -91,21 +99,19 @@ def solve_single_modality_lbfgsb(
 
 def solve_lbfgsb(
     prob: JointInversionProblem,
-    m0: np.ndarray = None,
-    continuation_stages: tuple = (0.05, 0.25, 1.0),
-    maxiter_per_stage: tuple = (120, 150, 350),
-    ftol: float = 1e-12,
-    gtol: float = 1e-8,
+    m0: np.ndarray | None = None,
+    continuation_stages: tuple | None = (0.05, 0.25, 1.0),
+    maxiter_per_stage: tuple = (150, 200, 1000),
+    ftol: float = 1e-11,
+    gtol: float = 1e-6,
     solver_label: str = "Jacobi L-BFGS-B",
 ) -> InversionResult:
     """
-    Deterministic Jacobi-preconditioned L-BFGS-B with optional continuation and cached
-    callback evaluation (eliminating redundant forward/adjoint calls).
+    Deterministic Gauss-Newton diagonally preconditioned L-BFGS-B with optional
+    homotopy continuation and cached callback evaluation.
     """
     t0 = time.perf_counter()
-    p = np.zeros(2 * prob.M, dtype=np.float64) if m0 is None else (m0 / prob.D_all).copy()
-    p = np.clip(p, prob.p_lb, prob.p_ub)
-    bounds = list(zip(prob.p_lb, prob.p_ub))
+    m_cur = np.zeros(2 * prob.M, dtype=np.float64) if m0 is None else np.clip(m0.copy(), prob.lb, prob.ub)
 
     if prob.lambda_cg <= 0.0 or continuation_stages is None:
         stages = (1.0 if prob.lambda_cg > 0.0 else 0.0,)
@@ -114,52 +120,70 @@ def solve_lbfgsb(
         stages = continuation_stages
         iters_stage = maxiter_per_stage
 
-    hist = {"iter": [], "time_sec": [], "stage": [], "phi_total": [], "phi_dg": [], "phi_dm": [], "phi_cg": [], "pg_norm": []}
+    hist = {
+        "iter": [],
+        "time_sec": [],
+        "stage": [],
+        "phi_total": [],
+        "phi_dg": [],
+        "phi_dm": [],
+        "phi_cg": [],
+        "pg_norm": [],
+    }
     it_counter = [0]
     converged_final = False
 
-    for s_idx, (frac, maxit) in enumerate(zip(stages, iters_stage), start=1):
+    for s_idx, (frac, maxit) in enumerate(zip(stages, iters_stage, strict=True), start=1):
         lcg = frac * prob.lambda_cg
+        D = prob.build_gn_preconditioner(m_cur, lambda_cg_override=lcg)
+        p_lb = prob.lb / D
+        p_ub = prob.ub / D
+        p = np.clip(m_cur / D, p_lb, p_ub)
+        bounds = list(zip(p_lb, p_ub, strict=True))
         cache = {"p": None, "phi": None, "gp": None, "info": None}
 
-        def _fun(pk):
-            mk = prob.D_all * pk
-            phi, gm, info = prob.objective_and_grad(mk, lambda_cg_override=lcg, return_breakdown=True)
-            gp = prob.D_all * gm
-            cache["p"] = pk.copy()
-            cache["phi"] = phi
-            cache["gp"] = gp
-            cache["info"] = info
+        def _fun(pk, _D=D, _lcg=lcg, _cache=cache):
+            mk = _D * pk
+            phi, gm, info = prob.objective_and_grad(mk, lambda_cg_override=_lcg, return_breakdown=True)
+            gp = _D * gm
+            _cache["p"] = pk.copy()
+            _cache["phi"] = phi
+            _cache["gp"] = gp
+            _cache["info"] = info
             return phi, gp
 
-        def _cb(pk):
+        def _cb(pk, _D=D, _lcg=lcg, _cache=cache, _s_idx=s_idx, _p_lb=p_lb, _p_ub=p_ub):
             it_counter[0] += 1
-            if cache["p"] is not None and np.array_equal(pk, cache["p"]):
-                phi, gp, info = cache["phi"], cache["gp"], cache["info"]
+            if _cache["p"] is not None and np.array_equal(pk, _cache["p"]):
+                phi, gp, info = _cache["phi"], _cache["gp"], _cache["info"]
             else:
-                mk = prob.D_all * pk
-                phi, gm, info = prob.objective_and_grad(mk, lambda_cg_override=lcg, return_breakdown=True)
-                gp = prob.D_all * gm
+                mk = _D * pk
+                phi, gm, info = prob.objective_and_grad(mk, lambda_cg_override=_lcg, return_breakdown=True)
+                gp = _D * gm
             hist["iter"].append(it_counter[0])
             hist["time_sec"].append(time.perf_counter() - t0)
-            hist["stage"].append(s_idx)
+            hist["stage"].append(_s_idx)
             hist["phi_total"].append(phi)
             hist["phi_dg"].append(info["phi_dg"])
             hist["phi_dm"].append(info["phi_dm"])
             hist["phi_cg"].append(info["phi_cg"])
-            hist["pg_norm"].append(_projected_grad_norm(pk, gp, prob.p_lb, prob.p_ub))
+            hist["pg_norm"].append(_projected_grad_norm(pk, gp, _p_lb, _p_ub))
 
         res = minimize(
-            _fun, p, method="L-BFGS-B", jac=True, bounds=bounds, callback=_cb,
+            _fun,
+            p,
+            method="L-BFGS-B",
+            jac=True,
+            bounds=bounds,
+            callback=_cb,
             options={"maxiter": int(maxit), "ftol": ftol, "gtol": gtol, "maxcor": 20},
         )
-        p = np.clip(res.x, prob.p_lb, prob.p_ub)
+        m_cur = np.clip(D * res.x, prob.lb, prob.ub)
         if s_idx == len(stages):
             converged_final = bool(res.success)
 
     elapsed = time.perf_counter() - t0
-    m_final = np.clip(prob.D_all * p, prob.lb, prob.ub)
-    return finalize_result(prob, solver_label, m_final, hist, elapsed, it_counter[0], converged_final)
+    return finalize_result(prob, solver_label, m_cur, hist, elapsed, it_counter[0], converged_final)
 
 
 def solve_standard_adam_cpu(
@@ -187,7 +211,16 @@ def solve_standard_adam_cpu(
 
     mt = np.zeros_like(m)
     vt = np.zeros_like(m)
-    hist = {"iter": [], "time_sec": [], "stage": [], "phi_total": [], "phi_dg": [], "phi_dm": [], "phi_cg": [], "pg_norm": []}
+    hist = {
+        "iter": [],
+        "time_sec": [],
+        "stage": [],
+        "phi_total": [],
+        "phi_dg": [],
+        "phi_dm": [],
+        "phi_cg": [],
+        "pg_norm": [],
+    }
 
     best_phi = np.inf
     best_m = m.copy()
@@ -286,9 +319,9 @@ def solve_adap_adam_cpu(
     solver_label: str = "AdaP-ADAM (Proposed)",
 ) -> InversionResult:
     """
-    PROPOSED SOLVER: Adaptive Curvature-Preconditioned ADAM (AdaP-ADAM).
+    Adaptive Curvature-Preconditioned ADAM (AdaP-ADAM).
 
-    Key mathematical components (zero manual modality or regime tuning):
+    Key mathematical components:
       1. Stage-wise refreshed cross-gradient-inclusive Gauss-Newton diagonal preconditioner
          D = diag(H_data + lam*R + lam_CG*J_CG^T J_CG)^(-1/2) equalizing modality scale
          (Delta_rho <-> Delta_chi), depth sensitivity, and cross-gradient stiffness.
@@ -304,12 +337,21 @@ def solve_adap_adam_cpu(
     m_cur = np.zeros(2 * prob.M, dtype=np.float64) if m0 is None else np.clip(m0.copy(), prob.lb, prob.ub)
     st_list, it_list = _resolve_adap_schedule(lcg_target, m0, continuation_stages, iters_per_stage, max_iters)
 
-    hist = {"iter": [], "time_sec": [], "stage": [], "phi_total": [], "phi_dg": [], "phi_dm": [], "phi_cg": [], "pg_norm": []}
+    hist = {
+        "iter": [],
+        "time_sec": [],
+        "stage": [],
+        "phi_total": [],
+        "phi_dg": [],
+        "phi_dm": [],
+        "phi_cg": [],
+        "pg_norm": [],
+    }
     total_it = 0
     converged_final = False
     eps2 = float(eps_curv) ** 2
 
-    for s_idx, (frac, n_it) in enumerate(zip(st_list, it_list), start=1):
+    for s_idx, (frac, n_it) in enumerate(zip(st_list, it_list, strict=True), start=1):
         lcg = frac * lcg_target
         D = prob.build_gn_preconditioner(m_cur, lambda_cg_override=lcg)
         p_lb = prob.lb / D
@@ -378,7 +420,9 @@ def solve_adap_adam_cpu(
         m_cur = np.clip(D * best_p, prob.lb, prob.ub)
 
     elapsed = time.perf_counter() - t0
-    return finalize_result(prob, solver_label, m_cur, hist, elapsed, total_it, converged_final, lambda_cg_eval=lcg_target)
+    return finalize_result(
+        prob, solver_label, m_cur, hist, elapsed, total_it, converged_final, lambda_cg_eval=lcg_target
+    )
 
 
 def solve_gn_fista_cpu(
@@ -387,19 +431,28 @@ def solve_gn_fista_cpu(
     n_outer: int = 12,
     n_inner: int = 250,
     tol_rel: float = 1e-6,
-    solver_label: str = "GN-FISTA (Supervisor Ref)",
+    solver_label: str = "GN-FISTA (Ref)",
 ) -> InversionResult:
     """
-    Generalized Gauss-Newton + FISTA cross-gradient solver (matching the algorithmic structure
-    of the supervisor's GravMag-Join reference script, generalized to our exact objective,
-    locally normalized cross-gradient, and signed box bounds).
+    Generalized Gauss-Newton + FISTA cross-gradient solver with adaptive restart
+    and Armijo-free strict-descent backtracking, generalized to the shared
+    locally normalized cross-gradient objective and box bounds.
     """
     t0 = time.perf_counter()
     D = prob.D_all
     p_lb, p_ub = prob.p_lb, prob.p_ub
     p = np.zeros(2 * prob.M, dtype=np.float64) if m0 is None else np.clip(m0 / D, p_lb, p_ub)
 
-    hist = {"iter": [], "time_sec": [], "stage": [], "phi_total": [], "phi_dg": [], "phi_dm": [], "phi_cg": [], "pg_norm": []}
+    hist = {
+        "iter": [],
+        "time_sec": [],
+        "stage": [],
+        "phi_total": [],
+        "phi_dg": [],
+        "phi_dm": [],
+        "phi_cg": [],
+        "pg_norm": [],
+    }
     total_it = 0
     best_phi = np.inf
     best_p = p.copy()
@@ -433,10 +486,17 @@ def solve_gn_fista_cpu(
             tau0, d_gx, d_gz, d_mx, d_mz = _cg_partials(
                 mg0, mm0, prob.Dx, prob.Dz, prob.eps_g, prob.eps_m, normalized=prob.cg_normalized
             )
-            c0 = tau0 - (d_gx * (prob.Dx @ mg0) + d_gz * (prob.Dz @ mg0) + d_mx * (prob.Dx @ mm0) + d_mz * (prob.Dz @ mm0))
+            c0 = tau0 - (
+                d_gx * (prob.Dx @ mg0)
+                + d_gz * (prob.Dz @ mg0)
+                + d_mx * (prob.Dx @ mm0)
+                + d_mz * (prob.Dz @ mm0)
+            )
+        else:
+            c0 = d_gx = d_gz = d_mx = d_mz = None
         L = 1.15 * prob.estimate_preconditioned_lipschitz(D, m_lin, n_power=15)
 
-        def _lin_grad_p(pk):
+        def _lin_grad_p(pk, _c0=c0, _dgx=d_gx, _dgz=d_gz, _dmx=d_mx, _dmz=d_mz):
             mk = D * pk
             mg, mm = prob.split(mk)
             rg = prob.Aw_g @ mg - prob.dw_g
@@ -444,40 +504,64 @@ def solve_gn_fista_cpu(
             gg = (prob.Aw_g.T @ rg) / prob.n_g + prob.lambda_g * (prob.R_g @ (mg - prob.m_g_ref))
             gm = (prob.Aw_m.T @ rm) / prob.n_m + prob.lambda_m * (prob.R_m @ (mm - prob.m_m_ref))
             if lcg > 0.0:
-                t_lin = c0 + d_gx * (prob.Dx @ mg) + d_gz * (prob.Dz @ mg) + d_mx * (prob.Dx @ mm) + d_mz * (prob.Dz @ mm)
+                t_lin = (
+                    _c0
+                    + _dgx * (prob.Dx @ mg)
+                    + _dgz * (prob.Dz @ mg)
+                    + _dmx * (prob.Dx @ mm)
+                    + _dmz * (prob.Dz @ mm)
+                )
                 w = (lcg / float(prob.M)) * t_lin
-                gg = gg + prob.Dx.T @ (w * d_gx) + prob.Dz.T @ (w * d_gz)
-                gm = gm + prob.Dx.T @ (w * d_mx) + prob.Dz.T @ (w * d_mz)
+                gg = gg + prob.Dx.T @ (w * _dgx) + prob.Dz.T @ (w * _dgz)
+                gm = gm + prob.Dx.T @ (w * _dmx) + prob.Dz.T @ (w * _dmz)
             return D * np.concatenate([gg, gm])
 
-        # Inner FISTA with warm start
+        # Inner FISTA with warm start and O'Donoghue-Candes gradient restart
         x, y, tk = p.copy(), p.copy(), 1.0
         for _ in range(int(n_inner)):
             total_it += 1
             xn = np.clip(y - _lin_grad_p(y) / L, p_lb, p_ub)
-            tn = 0.5 * (1.0 + np.sqrt(1.0 + 4.0 * tk * tk))
-            y = xn + ((tk - 1.0) / tn) * (xn - x)
-            x, tk = xn, tn
+            if float(np.dot(y - xn, xn - x)) > 0.0:
+                tk = 1.0
+                y = xn.copy()
+            else:
+                tn = 0.5 * (1.0 + np.sqrt(1.0 + 4.0 * tk * tk))
+                y = xn + ((tk - 1.0) / tn) * (xn - x)
+                tk = tn
+            x = xn
 
-        # Damped line search on true nonlinear objective (guarantees descent!)
+        # Backtracking line search on true nonlinear objective
         step = 1.0
         dp = x - p
         accepted = False
-        for _ in range(6):
+        stalled = False
+        for _ in range(12):
             p_try = np.clip(p + step * dp, p_lb, p_ub)
-            phi_try, _ = prob.objective_and_grad(D * p_try)
+            phi_try, gm_try, info_try = prob.objective_and_grad(D * p_try, return_breakdown=True)
             if phi_try <= phi_cur:
                 rel = (phi_cur - phi_try) / max(abs(phi_cur), 1e-12)
                 p = p_try
                 if phi_try < best_phi:
                     best_phi = phi_try
                     best_p = p.copy()
+                pgn_try = _projected_grad_norm(p, D * gm_try, p_lb, p_ub)
                 accepted = True
-                if rel < tol_rel:
+                if pgn_try < 1e-5:
                     converged = True
+                elif rel < tol_rel:
+                    stalled = True
+                if converged or stalled or outer == int(n_outer):
+                    hist["iter"].append(total_it)
+                    hist["time_sec"].append(time.perf_counter() - t0)
+                    hist["stage"].append(outer)
+                    hist["phi_total"].append(phi_try)
+                    hist["phi_dg"].append(info_try["phi_dg"])
+                    hist["phi_dm"].append(info_try["phi_dm"])
+                    hist["phi_cg"].append(info_try["phi_cg"])
+                    hist["pg_norm"].append(pgn_try)
                 break
             step *= 0.5
-        if not accepted or converged:
+        if not accepted or converged or stalled:
             break
 
     elapsed = time.perf_counter() - t0

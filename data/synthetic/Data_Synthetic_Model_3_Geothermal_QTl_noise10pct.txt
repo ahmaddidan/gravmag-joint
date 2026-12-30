@@ -1,11 +1,11 @@
 # Synthetic 2D Gravity and Magnetic Benchmark Dataset (gravmag-joint v3.0.0)
 # model_name: Model_3_Geothermal_QTl
-# description: Flagship Umbul Niti hydrothermal fault-alteration analog with dipping upflow corridor & mixed petrophysical signs.
+# description: Umbul Niti hydrothermal fault-alteration analog with dipping corridor and mixed petrophysical signs.
 # noise_pct: 10
 # seed: 42
 # inclination_deg: -27.420000
 # declination_deg: 0.584000
-# b0_nT: 44213.00
+# B0_nT: 44213.00
 # profile_azimuth_deg: 0.000000
 # n_stations: 61
 Station_X(m) Station_Z(m) Gravity_Clean(mGal) Gravity_Obs(mGal) Gravity_Sigma(mGal) TMI_Clean(nT) TMI_Obs(nT) TMI_Sigma(nT)

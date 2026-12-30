@@ -8,14 +8,15 @@ Objective & Self-Adaptive Regularization-Parameter Selection:
   4. Full brute-force log-grid trade-off curve sweep for transparent publication verification.
 """
 from dataclasses import dataclass, field
+
 import numpy as np
 import pandas as pd
 
 from ..inversion.objective import JointInversionProblem
 from ..inversion.solvers_cpu import (
-    solve_single_modality_lbfgsb,
-    solve_lbfgsb,
     solve_adap_adam_cpu,
+    solve_lbfgsb,
+    solve_single_modality_lbfgsb,
 )
 
 
@@ -123,8 +124,12 @@ def morozov_bisection_decoupled(
     always returns the exact best converged iterate (never regressing to bracket midpoint).
     """
     prob0 = JointInversionProblem(**base_kwargs, lambda_g=1.0, lambda_m=1.0, lambda_cg=0.0)
-    lg, c2g, mg, fg, log_g = _bisect_single_modality(prob0, "g", target_chi2=target_chi2, rel_tol=rel_tol, max_iter=max_iter)
-    lm, c2m, mm, fm, log_m = _bisect_single_modality(prob0, "m", target_chi2=target_chi2, rel_tol=rel_tol, max_iter=max_iter)
+    lg, c2g, mg, fg, log_g = _bisect_single_modality(
+        prob0, "g", target_chi2=target_chi2, rel_tol=rel_tol, max_iter=max_iter
+    )
+    lm, c2m, mm, fm, log_m = _bisect_single_modality(
+        prob0, "m", target_chi2=target_chi2, rel_tol=rel_tol, max_iter=max_iter
+    )
     return MorozovResult(
         lambda_g=lg, lambda_m=lm, chi2_g=c2g, chi2_m=c2m,
         m_g_uncoupled=mg, m_m_uncoupled=mm, flag_g=fg, flag_m=fm,
@@ -133,18 +138,24 @@ def morozov_bisection_decoupled(
 
 
 def _lcurve_single_modality(prob: JointInversionProblem, modality: str, n_pts: int = 19):
-    """Discrete log-log L-curve maximum-curvature selector for noiseless (0% noise) cases."""
+    """Scale-invariant discrete log-log L-curve maximum-curvature selector for noiseless data."""
     lam_ref = _spectral_lambda_ref(prob, modality)
     lams = lam_ref * np.logspace(-5.0, 1.0, n_pts)
+    d_phys = prob.d_g if modality == "g" else prob.d_m
+    A_phys = prob.A_g if modality == "g" else prob.A_m
+    d_norm = max(float(np.linalg.norm(d_phys)), 1e-12)
+
     xs, ys, sols = [], [], []
     m_warm = None
     for lam in lams[::-1]:
         p_sub = prob.with_weights(lambda_g=float(lam)) if modality == "g" else prob.with_weights(lambda_m=float(lam))
         m_opt, c2, phi_m, _, _ = solve_single_modality_lbfgsb(p_sub, modality, m0=m_warm)
         m_warm = m_opt
-        xs.append(np.log(max(0.5 * c2, 1e-16)))
+        res_norm = float(np.linalg.norm(A_phys @ m_opt - d_phys))
+        nrmse = res_norm / d_norm
+        xs.append(np.log(max(res_norm, 1e-16)))
         ys.append(np.log(max(phi_m, 1e-16)))
-        sols.append((float(lam), m_opt, float(c2)))
+        sols.append((float(lam), m_opt, float(c2), nrmse))
     xs = np.array(xs[::-1])
     ys = np.array(ys[::-1])
     sols = sols[::-1]
@@ -152,23 +163,24 @@ def _lcurve_single_modality(prob: JointInversionProblem, modality: str, n_pts: i
     # Discrete Menger curvature on interior points (Hansen, 1992)
     curv = np.full(n_pts, -np.inf)
     for k in range(1, n_pts - 1):
-        p1, p2, p3 = np.array([xs[k - 1], ys[k - 1]]), np.array([xs[k], ys[k]]), np.array([xs[k + 1], ys[k + 1]])
+        p1 = np.array([xs[k - 1], ys[k - 1]])
+        p2 = np.array([xs[k], ys[k]])
+        p3 = np.array([xs[k + 1], ys[k + 1]])
         a = np.linalg.norm(p2 - p1)
         b = np.linalg.norm(p3 - p2)
         c = np.linalg.norm(p3 - p1)
         cross = (p2[0] - p1[0]) * (p3[1] - p2[1]) - (p2[1] - p1[1]) * (p3[0] - p2[0])
         if a * b * c > 1e-15:
-            # Signed Menger curvature (positive at convex corner)
             curv[k] = 2.0 * cross / (a * b * c)
 
-    # Pick maximum positive curvature corner with chi2 < 0.5; fallback to largest lambda with chi2 <= 0.1
-    valid = [k for k in range(1, n_pts - 1) if sols[k][2] < 0.5 and curv[k] > 0.0]
+    # Scale-invariant relative misfit filter (independent of arbitrary nominal sigma)
+    valid = [k for k in range(1, n_pts - 1) if sols[k][3] < 0.02 and curv[k] > 0.0]
     if valid:
         best_k = max(valid, key=lambda k: curv[k])
     else:
-        cand = [k for k in range(n_pts) if sols[k][2] <= 0.15]
+        cand = [k for k in range(n_pts) if sols[k][3] <= 0.01]
         best_k = max(cand) if cand else 0
-    lam_b, m_b, c2_b = sols[best_k]
+    lam_b, m_b, c2_b, _ = sols[best_k]
     return lam_b, c2_b, m_b, [{"modality": modality, "stage": "lcurve", "lambda": s[0], "chi2": s[2]} for s in sols]
 
 
@@ -178,8 +190,14 @@ def select_lambda_noiseless_lcurve(base_kwargs: dict) -> MorozovResult:
     lg, c2g, mg, log_g = _lcurve_single_modality(prob0, "g")
     lm, c2m, mm, log_m = _lcurve_single_modality(prob0, "m")
     return MorozovResult(
-        lambda_g=lg, lambda_m=lm, chi2_g=c2g, chi2_m=c2m,
-        m_g_uncoupled=mg, m_m_uncoupled=mm, flag_g="lcurve_noiseless", flag_m="lcurve_noiseless",
+        lambda_g=lg,
+        lambda_m=lm,
+        chi2_g=c2g,
+        chi2_m=c2m,
+        m_g_uncoupled=mg,
+        m_m_uncoupled=mm,
+        flag_g="lcurve_noiseless",
+        flag_m="lcurve_noiseless",
         log=log_g + log_m,
     )
 
@@ -194,21 +212,20 @@ def select_lambda_cg_dghc(
     solver_fn=None,
 ):
     """
-    Discrepancy-Guarded Homotopy Continuation (DGHC) for Self-Adaptive lambda_cg Selection.
+    Discrepancy-Guarded Homotopy Continuation (DGHC) for self-adaptive lambda_cg selection.
 
     Phase A (Multiplicative Warm-Started Ramp):
-      Starts from scale-invariant lambda_cg^(1) = 0.02*(Phi_dg+Phi_dm)/Phi_cg(m^(0)) and
-      ramps by `ramp_factor` while max(chi2_g, chi2_m) <= chi2_tol.
-    Phase B (Warm-Started Log-Bisection + Tight Polish):
+      Starts from scale-aware lambda_cg^(1) = clip(0.02*(Phi_dg+Phi_dm)/Phi_cg(m^(0)), 0.05, 50.0)
+      and ramps by `ramp_factor` while max(chi2_g, chi2_m) <= chi2_tol.
+    Phase B (Warm-Started Log-Bisection + Guarded Polish):
       Once chi2_tol is breached, bisects [log10(lam_lo), log10(lam_hi)] for `bisect_steps`
-      steps and polishes the admissible solution to tight stationarity.
+      steps, polishes to tight stationarity, and verifies max(chi2_g, chi2_m) <= chi2_tol.
 
     Returns (lambda_cg_star, best_admissible_result, trace_dataframe).
     """
     if solver_fn is None:
         solver_fn = solve_adap_adam_cpu
 
-    # Evaluate scale-invariant starting lambda_cg from uncoupled warm start
     _, _, info0 = prob_base.objective_and_grad(m_uncoupled, lambda_cg_override=1.0, return_breakdown=True)
     phi_d0 = info0["phi_dg"] + info0["phi_dm"]
     phi_cg0 = max(info0["phi_cg"], 1e-8)
@@ -254,7 +271,32 @@ def select_lambda_cg_dghc(
             lam_hi = lcg_cur
             break
 
-    # Phase B: 3-step warm-started log-bisection between lam_lo and lam_hi
+    # If initial step already exceeded chi2_tol, back off geometrically to bracket an admissible lam_lo
+    if lam_hi is not None and lam_lo == 0.0:
+        lcg_try = 0.25 * lam_hi
+        for b_step in range(1, 5):
+            p_m = prob_base.with_weights(lambda_cg=lcg_try)
+            res_m = solver_fn(p_m, m0=m_uncoupled, max_iters=300, pg_tol=5e-5, solver_label="AdaP-ADAM (DGHC)")
+            fm = res_m.final_metrics
+            admissible = max(fm["chi2_g"], fm["chi2_m"]) <= chi2_tol
+            trace.append({
+                "phase": "backoff",
+                "step": b_step,
+                "lambda_cg": lcg_try,
+                "chi2_g": fm["chi2_g"],
+                "chi2_m": fm["chi2_m"],
+                "tau_hat_rms": fm["tau_hat_rms"],
+                "phi_total": fm["phi_total"],
+                "admissible": admissible,
+            })
+            if admissible:
+                lam_lo = lcg_try
+                m_lo = np.concatenate([res_m.m_g, res_m.m_m])
+                break
+            lam_hi = lcg_try
+            lcg_try *= 0.25
+
+    # Phase B: Warm-started log-bisection between admissible lam_lo and inadmissible lam_hi
     if lam_hi is not None and lam_lo > 0.0:
         log_lo, log_hi = np.log10(lam_lo), np.log10(lam_hi)
         for b_step in range(1, bisect_steps + 1):
@@ -285,33 +327,17 @@ def select_lambda_cg_dghc(
                     break
             else:
                 log_hi = log_mid
-    elif lam_hi is not None and lam_lo == 0.0:
-        # Even initial ramp exceeded chi2_tol: halve downward until admissible
-        lcg_try = 0.25 * lam_hi
-        for b_step in range(1, 5):
-            p_m = prob_base.with_weights(lambda_cg=lcg_try)
-            res_m = solver_fn(p_m, m0=m_uncoupled, max_iters=300, pg_tol=5e-5, solver_label="AdaP-ADAM (DGHC)")
-            fm = res_m.final_metrics
-            admissible = max(fm["chi2_g"], fm["chi2_m"]) <= chi2_tol
-            trace.append({
-                "phase": "backoff",
-                "step": b_step,
-                "lambda_cg": lcg_try,
-                "chi2_g": fm["chi2_g"],
-                "chi2_m": fm["chi2_m"],
-                "tau_hat_rms": fm["tau_hat_rms"],
-                "phi_total": fm["phi_total"],
-                "admissible": admissible,
-            })
-            if admissible:
-                lam_lo = lcg_try
-                m_lo = np.concatenate([res_m.m_g, res_m.m_m])
-                break
-            lcg_try *= 0.25
 
-    # Final tight polish at selected lam_lo
-    p_final = prob_base.with_weights(lambda_cg=lam_lo)
-    res_final = solver_fn(p_final, m0=m_lo, max_iters=700, pg_tol=1e-6, solver_label="SA-AdaP-CG (Proposed)")
+    # Final tight polish at selected lam_lo, with post-polish discrepancy guard
+    for _ in range(3):
+        p_final = prob_base.with_weights(lambda_cg=lam_lo)
+        res_final = solver_fn(p_final, m0=m_lo, max_iters=700, pg_tol=1e-6, solver_label="SA-AdaP-CG (Proposed)")
+        fm_fin = res_final.final_metrics
+        if lam_lo <= 0.0 or max(fm_fin["chi2_g"], fm_fin["chi2_m"]) <= chi2_tol:
+            break
+        lam_lo *= 0.80
+        m_lo = np.concatenate([res_final.m_g, res_final.m_m])
+
     return float(lam_lo), res_final, pd.DataFrame(trace)
 
 
