@@ -3,7 +3,7 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Code Style: Ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://docs.astral.sh/ruff/)
-[![Open In Colab — Setup & Tests](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ahmaddidan/Joint-Inversion-Magnetic-and-Gravity/blob/main/notebooks/00_setup_and_physics_tests.ipynb)
+[![Open In Colab — Setup & Tests](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ahmaddidan/gravmag-joint/blob/main/notebooks/00_setup_and_physics_tests.ipynb)
 
 A reproducible, test-verified scientific Python package implementing **SA-AdaP-CG** (*Self-Adaptive Curvature-Preconditioned ADAM with Discrepancy-Guarded Homotopy Cross-Gradient Continuation*) for 2D joint inversion of gravity and total magnetic intensity (TMI) anomalies, developed for subsurface structural characterization of the **Umbul Niti Geothermal Area, South Lampung, Indonesia**.
 
@@ -33,7 +33,7 @@ All code, unit tests, synthetic benchmarks, and Umbul Niti field experiments run
 ## Repository Structure
 
 ```text
-Joint-Inversion-Magnetic-and-Gravity/
+gravmag-joint/
 ├── pyproject.toml                         # PEP 621 installable package metadata (gravmag-joint v3.0.0)
 ├── CITATION.cff                           # Machine-readable academic citation metadata
 ├── LICENSE                                # MIT License
@@ -61,8 +61,8 @@ Joint-Inversion-Magnetic-and-Gravity/
 
 ### Local Installation
 ```bash
-git clone https://github.com/ahmaddidan/Joint-Inversion-Magnetic-and-Gravity.git
-cd Joint-Inversion-Magnetic-and-Gravity
+git clone https://github.com/ahmaddidan/gravmag-joint.git
+cd gravmag-joint
 pip install -e ".[all]"
 pytest -v
 ```
@@ -82,10 +82,10 @@ python experiments/run_04_gpu_scaling.py --device auto --out-dir outputs
 ### Run Directly on Google Colab (GPU T4 Ready — No Drive Mount Needed)
 | Notebook | Description | Launch |
 | :--- | :--- | :--- |
-| `00_setup_and_physics_tests.ipynb` | Clone repo, install `gravmag-joint`, verify all 17 physics/math/GPU-parity tests | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ahmaddidan/Joint-Inversion-Magnetic-and-Gravity/blob/main/notebooks/00_setup_and_physics_tests.ipynb) |
-| `01_synthetic_self_adaptive_benchmark.ipynb` | Models 0–4, `SA-AdaP-CG` auto-selection, 4-way optimizer benchmark, regime & noise sweeps | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ahmaddidan/Joint-Inversion-Magnetic-and-Gravity/blob/main/notebooks/01_synthetic_self_adaptive_benchmark.ipynb) |
-| `02_umbul_niti_field_case_study.ipynb` | Umbul Niti P1 & P2 real field maps, convex-hull profiles, DGHC trade-off & joint sections | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ahmaddidan/Joint-Inversion-Magnetic-and-Gravity/blob/main/notebooks/02_umbul_niti_field_case_study.ipynb) |
-| `03_gpu_t4_batched_scaling_benchmark.ipynb` | NVIDIA T4 vs CPU batched (`B=1..64`) and mesh-resolution (`M=1.2k..10.8k`) scaling | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ahmaddidan/Joint-Inversion-Magnetic-and-Gravity/blob/main/notebooks/03_gpu_t4_batched_scaling_benchmark.ipynb) |
+| `00_setup_and_physics_tests.ipynb` | Clone repo, install `gravmag-joint`, verify all 17 physics/math/GPU-parity tests | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ahmaddidan/gravmag-joint/blob/main/notebooks/00_setup_and_physics_tests.ipynb) |
+| `01_synthetic_self_adaptive_benchmark.ipynb` | Models 0–4, `SA-AdaP-CG` auto-selection, 4-way optimizer benchmark, regime & noise sweeps | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ahmaddidan/gravmag-joint/blob/main/notebooks/01_synthetic_self_adaptive_benchmark.ipynb) |
+| `02_umbul_niti_field_case_study.ipynb` | Umbul Niti P1 & P2 real field maps, convex-hull profiles, DGHC trade-off & joint sections | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ahmaddidan/gravmag-joint/blob/main/notebooks/02_umbul_niti_field_case_study.ipynb) |
+| `03_gpu_t4_batched_scaling_benchmark.ipynb` | NVIDIA T4 vs CPU batched (`B=1..64`) and mesh-resolution (`M=1.2k..10.8k`) scaling | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ahmaddidan/gravmag-joint/blob/main/notebooks/03_gpu_t4_batched_scaling_benchmark.ipynb) |
 
 ---
 

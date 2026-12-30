@@ -48,8 +48,8 @@ dev = ["pytest>=7.4", "ruff>=0.4"]
 all = ["torch>=2.1", "openpyxl>=3.1", "pytest>=7.4", "ruff>=0.4"]
 
 [project.urls]
-Homepage = "https://github.com/ahmaddidan/Joint-Inversion-Magnetic-and-Gravity"
-Repository = "https://github.com/ahmaddidan/Joint-Inversion-Magnetic-and-Gravity"
+Homepage = "https://github.com/ahmaddidan/gravmag-joint"
+Repository = "https://github.com/ahmaddidan/gravmag-joint"
 
 [tool.setuptools.packages.find]
 where = ["src"]

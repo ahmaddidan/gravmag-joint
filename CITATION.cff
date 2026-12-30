@@ -4,7 +4,7 @@ title: "gravmag-joint: Self-Adaptive Preconditioned ADAM Optimization for 2D Cro
 version: 3.0.0
 date-released: 2026-12-30
 license: MIT
-repository-code: "https://github.com/ahmaddidan/Joint-Inversion-Magnetic-and-Gravity"
+repository-code: "https://github.com/ahmaddidan/gravmag-joint"
 authors:
   - family-names: Putra
     given-names: Ahmad Didane Setyawan
