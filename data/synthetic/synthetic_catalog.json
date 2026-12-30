@@ -1,0 +1,110 @@
+[
+  {
+    "filename": "Data_Synthetic_Model_0_SingleBlock_noise2pct.txt",
+    "model_name": "Model_0_SingleBlock",
+    "description": "Single prism (+0.35 g/cm3, +0.025 SI) at z=125-300 m for depth-weighting & L-curve calibration.",
+    "noise_pct": 2.0,
+    "seed": 42,
+    "n_stations": 61,
+    "sigma_g_mGal": 0.023372586277612625,
+    "sigma_m_nT": 4.607505646785213,
+    "grav_ptp_mGal": 1.1686293138806312,
+    "tmi_ptp_nT": 230.37528233926065
+  },
+  {
+    "filename": "Data_Synthetic_Model_1_NormalFault_noise2pct.txt",
+    "model_name": "Model_1_NormalFault",
+    "description": "Two-block offset fault (+0.35/+0.025 left shallow vs -0.30/-0.020 right deeper).",
+    "noise_pct": 2.0,
+    "seed": 42,
+    "n_stations": 61,
+    "sigma_g_mGal": 0.04521646670207013,
+    "sigma_m_nT": 7.341938996296674,
+    "grav_ptp_mGal": 2.2608233351035065,
+    "tmi_ptp_nT": 367.0969498148337
+  },
+  {
+    "filename": "Data_Synthetic_Model_2_HorstGraben_noise2pct.txt",
+    "model_name": "Model_2_HorstGraben",
+    "description": "Three-body Horst-Graben structural analog (2 dense/magnetic horsts flanking a demagnetized graben).",
+    "noise_pct": 2.0,
+    "seed": 42,
+    "n_stations": 61,
+    "sigma_g_mGal": 0.03998650546895171,
+    "sigma_m_nT": 9.186258695222106,
+    "grav_ptp_mGal": 1.9993252734475855,
+    "tmi_ptp_nT": 459.31293476110534
+  },
+  {
+    "filename": "Data_Synthetic_Model_3_Geothermal_QTl_noise2pct.txt",
+    "model_name": "Model_3_Geothermal_QTl",
+    "description": "Flagship Umbul Niti hydrothermal fault-alteration analog with dipping upflow corridor & mixed petrophysical signs.",
+    "noise_pct": 2.0,
+    "seed": 42,
+    "n_stations": 61,
+    "sigma_g_mGal": 0.046882936912252725,
+    "sigma_m_nT": 11.817265754883518,
+    "grav_ptp_mGal": 2.344146845612636,
+    "tmi_ptp_nT": 590.8632877441759
+  },
+  {
+    "filename": "Data_Synthetic_Model_4_NonCoincident_Safeguard_noise2pct.txt",
+    "model_name": "Model_4_NonCoincident_Safeguard",
+    "description": "Safeguard test: 1 coincident body + 1 gravity-only body + 1 magnetic-only body.",
+    "noise_pct": 2.0,
+    "seed": 42,
+    "n_stations": 61,
+    "sigma_g_mGal": 0.025129010386843155,
+    "sigma_m_nT": 5.0229494536365635,
+    "grav_ptp_mGal": 1.2564505193421578,
+    "tmi_ptp_nT": 251.14747268182816
+  },
+  {
+    "filename": "Data_Synthetic_Model_3_Geothermal_QTl_noise0pct.txt",
+    "model_name": "Model_3_Geothermal_QTl",
+    "description": "Flagship Umbul Niti hydrothermal fault-alteration analog with dipping upflow corridor & mixed petrophysical signs.",
+    "noise_pct": 0.0,
+    "seed": 42,
+    "n_stations": 61,
+    "sigma_g_mGal": 0.023441468456126362,
+    "sigma_m_nT": 5.908632877441759,
+    "grav_ptp_mGal": 2.344146845612636,
+    "tmi_ptp_nT": 590.8632877441759
+  },
+  {
+    "filename": "Data_Synthetic_Model_3_Geothermal_QTl_noise1pct.txt",
+    "model_name": "Model_3_Geothermal_QTl",
+    "description": "Flagship Umbul Niti hydrothermal fault-alteration analog with dipping upflow corridor & mixed petrophysical signs.",
+    "noise_pct": 1.0,
+    "seed": 42,
+    "n_stations": 61,
+    "sigma_g_mGal": 0.023441468456126362,
+    "sigma_m_nT": 5.908632877441759,
+    "grav_ptp_mGal": 2.344146845612636,
+    "tmi_ptp_nT": 590.8632877441759
+  },
+  {
+    "filename": "Data_Synthetic_Model_3_Geothermal_QTl_noise5pct.txt",
+    "model_name": "Model_3_Geothermal_QTl",
+    "description": "Flagship Umbul Niti hydrothermal fault-alteration analog with dipping upflow corridor & mixed petrophysical signs.",
+    "noise_pct": 5.0,
+    "seed": 42,
+    "n_stations": 61,
+    "sigma_g_mGal": 0.11720734228063182,
+    "sigma_m_nT": 29.543164387208794,
+    "grav_ptp_mGal": 2.344146845612636,
+    "tmi_ptp_nT": 590.8632877441759
+  },
+  {
+    "filename": "Data_Synthetic_Model_3_Geothermal_QTl_noise10pct.txt",
+    "model_name": "Model_3_Geothermal_QTl",
+    "description": "Flagship Umbul Niti hydrothermal fault-alteration analog with dipping upflow corridor & mixed petrophysical signs.",
+    "noise_pct": 10.0,
+    "seed": 42,
+    "n_stations": 61,
+    "sigma_g_mGal": 0.23441468456126363,
+    "sigma_m_nT": 59.08632877441759,
+    "grav_ptp_mGal": 2.344146845612636,
+    "tmi_ptp_nT": 590.8632877441759
+  }
+]

@@ -36,6 +36,12 @@ from gravmag_joint.benchmarks.synthetic_models import (
     build_model_3_geothermal_qtl,
     build_model_4_noncoincident_safeguard,
 )
+from gravmag_joint.benchmarks.io import (
+    generate_synthetic_observations,
+    load_synthetic_dataset_txt,
+    save_synthetic_dataset_txt,
+    synthetic_dataset_filename,
+)
 from gravmag_joint.benchmarks.metrics import (
     data_fit_metrics,
     model_recovery_metrics,
@@ -50,28 +56,31 @@ from gravmag_joint.plotting.figures import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_SYN_DATA_DIR = REPO_ROOT / "data" / "synthetic"
 CHI2_TOL = 1.10
 
 
-def make_synthetic_data(case, noise_pct: float, seed: int, field: GeomagneticField, az_deg: float = 0.0):
-    """Generate synthetic gravity & TMI with exact pure relative Gaussian noise (NO silent floor distortion!)."""
-    rng = np.random.default_rng(seed)
+def load_or_make_synthetic_data(
+    case,
+    noise_pct: float,
+    seed: int,
+    field: GeomagneticField,
+    az_deg: float = 0.0,
+    synthetic_dir: Path = DEFAULT_SYN_DATA_DIR,
+):
+    """Load frozen synthetic dataset from data/synthetic/*.txt (auto-generating if missing)."""
     A_g = gravity_kernel_2d(case.mesh, case.obs_x, case.obs_z)
     A_m = magnetic_kernel_2d(case.mesh, case.obs_x, case.obs_z, field, profile_azimuth_deg=az_deg)
-    dg_clean = A_g @ case.rho_true
-    dm_clean = A_m @ case.chi_true
 
-    if noise_pct > 0.0:
-        sig_g = (noise_pct / 100.0) * float(np.ptp(dg_clean))
-        sig_m = (noise_pct / 100.0) * float(np.ptp(dm_clean))
-        d_g = dg_clean + rng.normal(0.0, sig_g, len(dg_clean))
-        d_m = dm_clean + rng.normal(0.0, sig_m, len(dm_clean))
+    txt_path = Path(synthetic_dir) / synthetic_dataset_filename(case.name, noise_pct)
+    if txt_path.exists() and az_deg == 0.0:
+        obs = load_synthetic_dataset_txt(txt_path)
     else:
-        # Clean noiseless data (uses 1% nominal scaling for dimensionless objective only; selected via L-curve!)
-        sig_g = 0.01 * float(np.ptp(dg_clean))
-        sig_m = 0.01 * float(np.ptp(dm_clean))
-        d_g, d_m = dg_clean.copy(), dm_clean.copy()
-    return A_g, A_m, d_g, d_m, sig_g, sig_m
+        obs = generate_synthetic_observations(case, noise_pct=noise_pct, seed=seed, field=field, profile_azimuth_deg=az_deg)
+        if az_deg == 0.0:
+            save_synthetic_dataset_txt(obs, txt_path, description=case.description)
+
+    return A_g, A_m, obs.d_g_obs, obs.d_m_obs, float(obs.sigma_g[0]), float(obs.sigma_m[0])
 
 
 def _solve_proposed(prob, device: str):
@@ -89,9 +98,12 @@ def run_single_synthetic_case(
     device: str = "auto",
     include_gn_fista: bool = False,
     run_tradeoff_check: bool = True,
+    synthetic_dir: Path = DEFAULT_SYN_DATA_DIR,
 ):
     noiseless = noise_pct <= 0.0
-    A_g, A_m, d_g, d_m, sig_g, sig_m = make_synthetic_data(case, noise_pct, seed, field)
+    A_g, A_m, d_g, d_m, sig_g, sig_m = load_or_make_synthetic_data(
+        case, noise_pct, seed, field, synthetic_dir=synthetic_dir
+    )
 
     # 1. Run full Self-Adaptive SA-AdaP-CG (ZERO manual parameter tuning!)
     sa = run_self_adaptive_joint_inversion(
@@ -202,10 +214,12 @@ def run_single_synthetic_case(
     return rows, sa
 
 
-def run_regime_sensitivity(out_dir: Path, device: str = "auto", scales=(0.001, 0.01, 0.1, 1.0)):
+def run_regime_sensitivity(out_dir: Path, device: str = "auto", scales=(0.001, 0.01, 0.1, 1.0), synthetic_dir: Path = DEFAULT_SYN_DATA_DIR):
     """Compare 1-LR ADAM vs Dual-LR ADAM vs Proposed AdaP-ADAM vs L-BFGS-B across conditioning regimes."""
     case = build_model_3_geothermal_qtl()
-    A_g, A_m, d_g, d_m, sig_g, sig_m = make_synthetic_data(case, 2.0, 42, UMBUL_NITI_IGRF)
+    A_g, A_m, d_g, d_m, sig_g, sig_m = load_or_make_synthetic_data(
+        case, 2.0, 42, UMBUL_NITI_IGRF, synthetic_dir=synthetic_dir
+    )
     sa = run_self_adaptive_joint_inversion(
         case.mesh, A_g, d_g, sig_g, A_m, d_m, sig_m, chi2_tol=CHI2_TOL, device=device
     )
@@ -274,6 +288,7 @@ def run_25d_strike_sensitivity(out_dir: Path):
 
 def main():
     parser = argparse.ArgumentParser(description="Experiment 02: Self-Adaptive Synthetic Benchmark Suite")
+    parser.add_argument("--synthetic-dir", type=Path, default=DEFAULT_SYN_DATA_DIR)
     parser.add_argument("--out-dir", type=Path, default=REPO_ROOT / "outputs")
     parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     args = parser.parse_args()
@@ -291,7 +306,10 @@ def main():
     ]
     for case, with_fista in cases:
         print(f"\n>>> Running {case.name} (2% noise, I=-27.42 deg, device={args.device})...", flush=True)
-        rows, sa = run_single_synthetic_case(case, syn_dir, noise_pct=2.0, device=args.device, include_gn_fista=with_fista)
+        rows, sa = run_single_synthetic_case(
+            case, syn_dir, noise_pct=2.0, device=args.device,
+            include_gn_fista=with_fista, synthetic_dir=args.synthetic_dir,
+        )
         print(f"    SA-AdaP-CG auto-selected: λg={sa.lambda_g:.1f}, λm={sa.lambda_m:.1f}, λCG={sa.lambda_cg:.1f} "
               f"(total SA time={sa.total_runtime_sec:.2f}s)", flush=True)
         all_rows.extend(rows)
@@ -308,7 +326,10 @@ def main():
     for npct in [0.0, 1.0, 5.0, 10.0]:
         mode_lbl = "Noiseless L-Curve" if npct == 0.0 else f"Morozov {npct:.0f}% noise"
         print(f"\n>>> Running Model 3 Sensitivity ({mode_lbl})...", flush=True)
-        rows, sa = run_single_synthetic_case(m3, syn_dir, noise_pct=npct, device=args.device, run_tradeoff_check=False)
+        rows, sa = run_single_synthetic_case(
+            m3, syn_dir, noise_pct=npct, device=args.device,
+            run_tradeoff_check=False, synthetic_dir=args.synthetic_dir,
+        )
         all_rows.extend(rows)
         for r in rows:
             if r["solver"].startswith(("Uncoupled", "AdaP-ADAM", "Jacobi")):
@@ -318,7 +339,7 @@ def main():
     pd.DataFrame(all_rows).to_csv(syn_dir / "synthetic_benchmark_summary.csv", index=False)
 
     print("\n>>> Optimizer vs Regularization-Strength Regime Experiment (Model 3, 2% noise)...", flush=True)
-    df_reg = run_regime_sensitivity(syn_dir, device=args.device)
+    df_reg = run_regime_sensitivity(syn_dir, device=args.device, synthetic_dir=args.synthetic_dir)
     print(df_reg[["lambda_scale", "solver", "phi_gap_pct", "rho_r", "chi_r", "n_iters", "runtime_sec"]].to_string(index=False))
 
     df_25d = run_25d_strike_sensitivity(syn_dir)

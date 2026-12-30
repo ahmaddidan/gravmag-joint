@@ -49,10 +49,12 @@ gravmag-joint/
 │   ├── validation/                        # Independent 2.5D FEM non-linear Gauss-Newton ERT solver
 │   ├── benchmarks/                        # Synthetic Models 0-4 & quantitative metrics (SSIM, Silhouette, Ghost Leakage)
 │   └── plotting/                          # Publication-grade 300 DPI geophysical figure generators
-├── data/umbul_niti/                       # Committed QC'd Umbul Niti CSVs + forensic QC audit JSON
-├── experiments/                           # Reproducible CLI experiment runners (01-04)
+├── data/
+│   ├── synthetic/                         # 9 reproducible ASCII synthetic datasets (Data_Synthetic_Model_*.txt)
+│   └── umbul_niti/                        # Committed QC'd Umbul Niti CSVs + forensic QC audit JSON
+├── experiments/                           # Reproducible CLI data generator & experiment runners
 ├── notebooks/                             # Clean GitHub-first Colab / Jupyter notebooks (ZERO Drive mount!)
-└── tests/                                 # Comprehensive physics, math, parity, and adaptive unit test suite
+└── tests/                                 # Comprehensive physics, math, I/O, parity, and adaptive unit test suite
 ```
 
 ---
@@ -69,8 +71,11 @@ pytest -v
 
 ### Run Reproducible Experiments (CLI)
 ```bash
-# 1. Synthetic Benchmark Suite (Models 0-4, Morozov noise sweep + 0% L-curve, regime sweep, 2.5D strike)
-python experiments/run_02_synthetic_suite.py --device auto --out-dir outputs
+# 0. Generate all 9 frozen ASCII synthetic datasets under data/synthetic/ (optional; already committed)
+python experiments/generate_synthetic_data.py --out-dir data/synthetic
+
+# 1. Synthetic Benchmark Suite (loads data/synthetic/*.txt; Models 0-4, Morozov noise sweep + 0% L-curve, regime sweep, 2.5D strike)
+python experiments/run_02_synthetic_suite.py --synthetic-dir data/synthetic --device auto --out-dir outputs
 
 # 2. Umbul Niti Real Field Joint Inversion (Profiles P1 & P2 directly from data/umbul_niti/)
 python experiments/run_03_field_umbul_niti.py --device auto --out-dir outputs
